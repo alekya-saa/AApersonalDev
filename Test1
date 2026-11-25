@@ -1,133 +1,1083 @@
-##################
-For the NERC Training Expiration Notification enhancement, we reviewed the existing SailPoint IdentityIQ notification framework and its two supporting rule libraries. The main enhancement was implemented in PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic. We introduced dynamic training-course discovery from the LMS database for the 30-, 15-, and 7-day expiration windows, while reusing the existing training table and policy libraries for user identification and entitlement evaluation.
+#########################
+BOT Account Creation Enhancement – PAPM Integration
 
-The key requirement was to notify users only when they hold an entitlement with a matching requiredCourse and revokeOnExpTraining enabled. We implemented this additional eligibility validation after the existing access-impact evaluation. We also introduced task-controlled scan-only functionality, allowing us to validate results without sending emails.
+Current Status: Technical investigation completed; implementation design in progress.
 
-For testing, we developed separate training inventory, expiration diagnostic, and entitlement-mapping rules. We analyzed 23,071 training records across five courses and checked 246 assigned entitlement records for seven selected identities. Since none of the matched catalog entitlements had direct training mappings, we configured a TEST entitlement with CORP-9124WBT and enabled the revoke-on-expiration flag.
+Progress and Findings:
 
-In our positive scan-only test, the qualifying removable-access count increased from zero to one after the TEST entitlement was assigned, while emails remained at zero as expected. We also tested non-scan-only execution, which submitted one notification, but actual mailbox delivery remains under investigation. The remaining activities are negative checkbox validation, email-delivery verification, and final regression testing.
+* Reviewed the existing Service Account workflow (PGE-Workflow-Service-Account-Management) and identified reusable functionality for PAPM security group creation, group existence validation, and Remedy work-order generation.
+* Identified the following workflow steps for potential reuse:
+    * Build Group Creation Plan
+    * Compile and Provision
+    * Submit WO for PAPM
+* Reviewed the BOT Account workflow (PGE-Workflow-BOT-Account-Management) and identified the appropriate integration point after account provisioning and before notification.
+* Confirmed that the BOT workflow already utilizes PGE-Custom-AMPS to retrieve application information, which can potentially be leveraged for dynamic PAPM security group generation.
+* Reviewed the existing Remedy work-order configuration maintained in PGE-Custom-DisconnectedAppsWorkOrderValues.
+* Analyzed PGE-Workflow-ServiceAccount-LCMCreateAndUpdate to understand the approval, provisioning, and post-provisioning activities.
+* Identified a functional difference between the Service Account and BOT workflows: the existing Service Account PAPM implementation uses domain and risk-score validations, which are not currently referenced in the BOT workflow.
+
+Next Steps:
+
+* Finalize the BOT Account PAPM eligibility criteria and security group association requirements.
+* Adapt the existing Service Account PAPM functionality within the BOT Account workflow.
+* Implement provisioning-success validation to prevent PAPM onboarding for rejected, failed, or pending account creation requests.
+* Validate security group creation, existing group reuse, Remedy work-order generation, and notification behavior in DEV.
+* Review and update the relevant BOT Account job aids.
+
+Pending Clarifications:
+
+* Whether PAPM onboarding is mandatory for all BOT accounts, irrespective of domain and risk classification.
+* Whether BOT accounts should follow the existing AMPS-based PAPM security group naming and association mechanism.
+
+Overall Progress: The technical investigation and identification of reusable components have been completed. Implementation and end-to-end testing are pending finalization of the BOT-specific requirements.
+########################
 
 
-####################
-NERC Training Expiration Notification
-1. Requirement and architecture
-Enhance the existing notification process to warn users 30, 15 and 7 days before training expiration, only when they hold an entitlement whose requiredCourse contains the expiring course and whose revokeOnExpTraining flag is enabled. The notification process does not revoke access; existing enforcement remains separate.
-2. Artifact inventory
-Artifact	Function / status
-PGE-Rule-RuleExecutor-TrainingExpirationNotification	Original rule; reviewed
-PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic	Enhanced core notification rule; tested
-SAP Training Table Rule Library	Existing LMS lookup methods; reused
-SAP Training Policy Rule Library	Existing entitlement/training policy evaluation; reused
-PGE-Rule-TrainingGovernanceInventory	Read-only LMS inventory; developed
-TEST-Rule-TrainingExpiration	Read-only expiration diagnostic; developed
-Test-Rule-TrainingEntitlementMapping	Read-only entitlement/catalog diagnostic; developed
-Test- NERC Training Expiration Notification	TaskDefinition and TaskResult used for validation
-PGE-EmailTemplate-Training-Warning	Existing warning email template; reused
-Test_NERC_Entitlement1	SAP ECC catalog test entitlement; configured
-3. Core enhanced notification rule
-3.1 Configuration
-String daysBefore = "30,15,7";
-String trainingMode = "ALL";
-String scanOnly = (String) config.get("scanOnly");
-boolean isScanOnly = "true".equalsIgnoreCase(scanOnly);
-The scanOnly setting is task-controlled. In the last shared source, the 30/15/7 intervals and ALL mode are still hardcoded; do not describe them as fully task-driven. The rule validates scanOnly and uses a separate allowEmailSending safety flag.
-3.2 Dynamic course discovery
-SELECT DISTINCT COURSE_ID FROM TRAINING
-WHERE COURSE_ID IS NOT NULL AND EXPIRES IS NOT NULL
-AND DATEDIFF(DAY, CAST(GETDATE() AS DATE), CAST(EXPIRES AS DATE)) IN (?,?,?)
-ORDER BY COURSE_ID
-The rule obtains a JDBC connection via context.getJdbcConnection(), binds the notification intervals, and discovers distinct courses with training records in the relevant date windows. DISTINCT avoids processing the same course repeatedly simply because many users hold it.
-3.3 Training record retrieval and identity resolution
-getUsersToNotify(courseId, expirationDate, context);
-The existing SAP Training Table Rule Library queries TRAINING for CORPID where COURSE_ID and EXPIRES match. Each returned corporate ID is resolved to a SailPoint Identity; missing identities are tracked.
-3.4 Policy evaluation and new eligibility gate
-getAccessLostIfTrainingExpires(nextIdentity, thisCourseId);
-The SAP Training Policy Rule Library iterates IdentityEntitlement records, resolves ManagedAttribute or Bundle metadata using getManagedAttributeOrBundle(), and derives training requirements through getRequiredTrainingFromEntity(). Existing NERC/HIPAA flags can identify training-dependent access independently of the explicit revoke checkbox.
-boolean revokeEnabled = Util.otob(attrs.get("revokeOnExpTraining"));
-String requiredCourse = (String) attrs.get("requiredCourse");
-if (!revokeEnabled || Util.isNullOrEmpty(requiredCourse)) continue;
-List requiredCourses = Util.csvToList(requiredCourse);
-if (requiredCourses.contains(thisCourseId)) qualifyingEntitlements.add(identityEnt);
-This additional filter enforces the JIRA-specific conditions. The list of potentially impacted access is replaced by the qualifying list. If no qualifying entitlement remains, the identity/course notification is skipped.
-requiredCourse	revoke flag	Expiring course	Eligible?
-CORP-9124WBT	true	CORP-9124WBT	Yes
-CORP-9124WBT	false	CORP-9124WBT	No
-CORP-0350WBT	true	CORP-9124WBT	No
-(blank)	true	CORP-9124WBT	No
-3.5 Scan-only and email processing
-With scanOnly=true, training and access evaluation proceed but email submission is bypassed. With scanOnly=false and the safety guard permitting sending, the rule loads PGE-EmailTemplate-Training-Warning, constructs EmailOptions and template arguments, optionally CCs the identity manager, and calls context.sendEmailNotification(template, options). A successful send call increments emailsSent, but does not prove SMTP delivery.
-4. Existing supporting libraries
-SAP Training Table Rule Library
-SELECT CORPID FROM TRAINING WHERE COURSE_ID = ? AND EXPIRES = ?
-Separates LMS user lookup from course discovery. Reuse avoids introducing duplicate training-to-identity correlation logic.
-SAP Training Policy Rule Library
-•	getAccessLostIfTrainingExpires(identity, courseNum): retrieves IdentityEntitlement records, resolves the entitlement/role, and collects access dependent on the expiring course.
-•	getRequiredTrainingFromEntity(entity, identity): reads requiredCourse and revokeOnExpTraining, as well as existing nercBcsiAccess, nercBesEacmsPacsAccess and hippaTrainingRequired flags.
-•	Uses incremental iteration, decache, and iterator cleanup; session handling and re-resolution of metadata merit review.
-5. Diagnostic rules developed
-5.1 PGE-Rule-TrainingGovernanceInventory
-SELECT COURSE_ID, COUNT(*) AS TotalRecords,
-COUNT(DISTINCT CORPID) AS UniqueUsers,
-MIN(EXPIRES) AS EarliestExpiration, MAX(EXPIRES) AS LatestExpiration
-FROM TRAINING WHERE COURSE_ID IS NOT NULL
-GROUP BY COURSE_ID ORDER BY COURSE_ID
-Course	Training records
-CORE-9006WBT	706
-CORP-0350WBT	4,930
-CORP-0804WBT	7,669
-CORP-9124WBT	5,469
-NERC-9077WBT	4,297
-Inventory: 23,071 training records, 5 courses, 13,869 distinct CORPIDs. The 9999-12-31 expiration value appears for some courses and should be clarified as a possible sentinel. This is a read-only inventory rule, not a runtime notification dependency.
-5.2 TEST-Rule-TrainingExpiration
-Queries selected CORPIDs for course IDs, EXPIRES, and DATEDIFF days left, initially restricting to exact 7/15/30-day windows. It confirmed candidate identities and highlighted that results change day to day as expiration dates move outside exact-day intervals. Later debugging removed the date filter to inspect remaining days directly.
-5.3 Test-Rule-TrainingEntitlementMapping
-Retrieves IdentityEntitlement records for each selected identity using QueryOptions with identity.id, then resolves catalog ManagedAttribute records by application, attribute and value. It reports requiredCourse and revokeOnExpTraining without filtering on the checkbox. In this IIQ environment, IdentityEntitlement.getApplication() worked whereas getApplicationName() did not.
-Diagnostic metric	Result
-Identities checked	7
-Assigned entitlement records	246
-Catalog matches	236
-Direct requiredCourse mappings found	0
-Unmatched entitlement records	10
-Limitations: unmatched catalog records and inherited/flag-based training requirements are not comprehensively represented. The diagnostic output must not be interpreted as proof that all training-dependent access is absent.
-6. Positive test setup and evidence
-Test element	Configuration / observation
-Identity	JX45
-Application	SAP ECC
-Entitlement	Test_NERC_Entitlement1
-requiredCourse	CORP-9124WBT
-revokeOnExpTraining	true
-Training expiration	Matched 7-day window during positive test
-Provisioning transaction	Add Roles reported committed
-Target-system warning	SAP ECC reported TEST_NERC_ENTITLEMENT1 role does not exist
-The entitlement appeared in SailPoint Identity Warehouse with a warning indicator. The positive test demonstrates IIQ eligibility detection, not successful SAP target-system provisioning or eventual revocation.
-Execution	Users found	Qualifying removable access	Emails submitted
-Baseline scan-only	7	0	0
-Positive scan-only after TEST assignment	7	1	0
-Non-scan-only run	7	1	1 (submission only)
-Later date-sensitive run	1	0	0
-The non-scan-only run showed one email submitted but no confirmed receipt in the configured Global Settings redirect mailbox. Later exact-day results narrowed as dates advanced; further query validation is appropriate before attributing changes solely to timing.
-7. Code review risks and recommendations
-•	Keep configuration claims precise: scanOnly is task-driven, while daysBefore and trainingMode were hardcoded in the last reviewed source.
-•	Validate multi-value requiredCourse parsing, whitespace, duplicate training records, and duplicate notifications for a user/course.
-•	Check behavior when metadata resolution returns null, Bundle rather than ManagedAttribute, or an unmatched catalog record.
-•	Separate counters for scanned users, qualifying users, submitted emails and confirmed delivery; allUsersNotified previously included users who received no email.
-•	Validate date semantics (SQL Server calendar-day boundaries, time zones, and exact 7/15/30 matching).
-•	Review manager CC and global redirect behavior before any unrestricted non-scan-only execution.
-•	Retain isolation between warning notification and existing revocation enforcement.
-•	Investigate the SAP ECC test-role warning separately; do not claim target provisioning succeeded.
-8. Remaining tests and deployment gates
-•	Negative test: uncheck revokeOnExpTraining for a controlled entitlement, rerun scan-only, and confirm exclusion; restore metadata afterward.
-•	End-to-end email test: verify intended recipient, manager CC suppression/redirect, SMTP handoff and actual mailbox receipt.
-•	Regression tests: multiple users/courses, multiple entitlements, missing identities, no catalog match, missing manager/email, and duplicate training records.
-•	Review task configuration and safety flags before promoting changes beyond TEST.
-9. Review meeting talk track
-We enhanced the existing IIQ NERC notification rule to discover expiring training courses from the LMS database and identify users through the existing table library. We reused the policy library to identify training-dependent access, then added a stricter entitlement-level filter requiring a matching requiredCourse and revokeOnExpTraining=true. We also introduced task-controlled scan-only execution to validate eligibility without sending emails. To support testing, we built read-only inventory, expiration, and entitlement-mapping diagnostics. The positive TEST scan increased the qualifying access count from zero to one after assigning a controlled entitlement, with zero emails sent as expected. A later non-scan-only run submitted one warning email, but receipt has not been verified. Negative checkbox testing, delivery verification, and regression checks remain before deployment.
-10. Likely reviewer questions
-Why separate dynamic rule? To isolate enhancement testing and compare with original behavior before deployment.
-Why use both libraries? Table library finds training users; policy library evaluates training dependencies of assigned access.
-Why add another filter? Existing NERC/HIPAA mappings can mark access as training-dependent without meeting the explicit JIRA checkbox requirement.
-Does it revoke access? No; it sends advance warnings. Existing enforcement handles revocation.
-What proved positive behavior? Qualifying access count changed from 0 to 1 in scan-only TEST after configuring the matching entitlement.
-Why did counts drop later? Exact calendar-day filters are date-sensitive; verify database today and DaysLeft to confirm.
-Was email delivered? One send was submitted successfully, but mailbox delivery was not confirmed.
-What remains? Negative testing, recipient/SMTP delivery, edge cases, and regression review.
+##########################
+Rule Overview – SAP Training Expiration Notification
+
+Rule Name: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
+
+1. Purpose of the rule
+
+The rule dynamically identifies users whose training is expiring in 30, 15 or 7 days and who hold entitlements that could be revoked upon training expiration. It sends a notification to eligible users, with their managers in CC, informing them about the training expiration and the access that could be impacted.
+
+The rule uses the SAP Training Custom object as its governing configuration source, allowing administrators to add or remove training courses without modifying the rule.
+
+2. Section-wise code overview
+
+Section	Overview
+Imports	Imports the required SailPoint, Java, JDBC and logging classes for identity retrieval, entitlement validation, database operations and email notifications.
+1. Configuration	Defines the Custom object name, configuration key, email template and default execution parameters.
+2. Counters and Results	Initializes counters and collections to track candidate users, eligible users, processed courses, notifications and processing errors.
+3. Read Task Configuration	Retrieves notification intervals and scan-only configuration from the TaskDefinition. The latest modification allows email execution to be controlled through the task checkbox.
+4. Validate Notification Intervals	Converts configured intervals into integers, removes duplicates and validates them against the supported values of 30, 15 and 7 days.
+5. Load Courses from SAP Training Custom	Retrieves the courses configured under SAP Training List, removes duplicates, normalizes course IDs and validates the configuration.
+6. Load Email Template	Retrieves PGE-EmailTemplate-Training-Warning when email notification mode is enabled.
+7. Database Query	Establishes a JDBC connection and retrieves training records from the TRAINING table whose expiration dates fall within the supported notification intervals.
+8. Filter by SAP Training List	Validates database courses against the Custom-object configuration and selected notification intervals. Excludes unconfigured courses and prevents duplicate processing within the same execution.
+9. Resolve Identity	Retrieves the corresponding SailPoint Identity using the CORPID obtained from the training database.
+10. Check Assigned Entitlements	Retrieves the user’s entitlements, resolves their ManagedAttribute metadata and validates requiredCourse and revokeOnExpTraining. Only qualifying entitlements are considered for notification.
+11. Scan-Only Mode	Identifies and records eligible users without sending notifications when the scan-only checkbox is enabled.
+12. Email Notification	Prepares email arguments, formats expiration dates following our latest change, includes impacted entitlements, adds the manager in CC and submits the notification. Also handles email errors and JDBC resource cleanup.
+13. TaskResult Attributes	Populates execution statistics, configured courses, candidate users, eligible users, submitted notifications, skipped records and processing errors.
+
+3. End-to-end execution flow
+
+Execute Non-NERC Notification Task
+
+Read task configuration
+
+Validate notification intervals
+
+30, 15 and 7 days
+
+Load Custom-object configuration
+
+SAP Training Custom → SAP Training List
+
+Query TRAINING database
+
+Identify expiring training records
+
+Filter configured courses
+
+Exclude courses outside SAP Training List
+
+Resolve SailPoint Identity
+
+Match CORPID to Identity
+
+Validate assigned entitlements
+
+requiredCourse matches and revokeOnExpTraining = true
+
+Qualifying entitlement found?
+
+No ↓
+
+Skip record
+
+Yes ↓
+
+Eligible user
+
+Check scanOnly
+
+scanOnly = true ↓
+
+Record eligibility
+
+No emails sent
+
+scanOnly = false ↓
+
+Send notification
+
+User in To, manager in CC
+
+Generate TaskResult
+
+Execution statistics and processing summary
+
+4. Core eligibility criteria
+
+All the following conditions must be satisfied for a user to qualify for a notification:
+
+* Training course must exist in the TRAINING database.
+* Training must expire in exactly 30, 15 or 7 days, according to the selected intervals.
+* Training course must be configured under SAP Training List.
+* User must have a corresponding SailPoint Identity.
+* User must hold an entitlement with a matching requiredCourse.
+* revokeOnExpTraining must be enabled.
+
+Actual email submission additionally requires scan-only mode to be disabled and the user to have an email address.
+
+5. Key enhancements over the original implementation
+
+Functionality	Enhanced implementation
+Course configuration	Dynamically governed by Custom object
+Training discovery	Database-driven
+Notification intervals	Validated against 30/15/7 days
+Entitlement validation	Explicit required course and revocation flag validation
+Execution control	Task-controlled scan-only checkbox
+Duplicate handling	Identity, course and expiration-based deduplication within execution
+Email recipients	User with manager in CC
+Date formatting	Date displayed without timestamp following the latest proposed change
+Reporting	Detailed candidate, eligibility and notification statistics
+Error handling	Record-level exception handling and error tracking
+
+6. Overview for a technical walkthrough or manager call
+
+The enhanced SAP Training Expiration Notification rule is a configuration-driven solution that dynamically retrieves expiring training records from the LMS training database and restricts processing to courses configured in the SAP Training Custom object. It validates the user’s assigned entitlements against the required training course and the Revoke on Expired Training flag to ensure that notifications are sent only to users whose access could be impacted.
+
+The rule supports task-controlled scan-only and notification modes, manager CC, duplicate prevention within each execution, exception handling and detailed TaskResult reporting. Administrators can manage the training course scope through the Custom object without requiring code changes.
+
+7. Important technical considerations
+
+* The rule only sends advance notifications; it does not perform access revocation.
+* Duplicate prevention currently applies within a single task execution, not across repeated executions.
+* The existing PRA expiration mapping uses the training expiration date and requires separate correction if PRA information is required.
+* The overview incorporates our tested task-controlled email modification and the latest proposed date-formatting change. The latter still requires execution validation.
+
+################################################
+
+
+#################################################
+SAP training expiration notification
+Rule: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
+Purpose and scope
+Read training expiration records, restrict them to the SAP Training List, resolve identities and catalog entitlements, and notify eligible users with managers copied. No access revocation or training-table update is performed. Line numbers refer to the uploaded plain-text source, not the XML editor. Blank lines and structural braces are grouped with their statements.
+Section overview
+Imports  |  Lines 2–35: Dependencies for identity, catalog, configuration, JDBC, collections and logging.
+1. Configuration  |  Lines 38–58: Defines object names, default task inputs and the original email safety switch.
+2. Counters and results  |  Lines 61–89: Initializes execution metrics, unique-user sets and resource handles.
+3. Read task configuration  |  Lines 92–137: Overrides defaults using config and determines whether email execution is permitted.
+4. Validate notification intervals  |  Lines 140–177: Parses comma-separated days, permits only 7, 15 and 30, and rejects empty configurations.
+5. Load courses from SAP Training Custom  |  Lines 180–241: Reads and normalizes the configured course allowlist; fails if configuration is missing.
+6. Load email template  |  Lines 244–262: Loads the warning template only for notification mode.
+7. Database query  |  Lines 265–326: Reads SQL Server training rows at supported expiration intervals and initializes per-run deduplication.
+8. Filter by SAP Training List  |  Lines 328–362: Applies the course allowlist and selected days before counting candidates and deduplicating records.
+9. Resolve identity  |  Lines 365–404: Resolves CORPID to an IIQ identity and records missing identities or exceptions.
+10. Check assigned entitlements  |  Lines 406–567: Looks up IdentityEntitlement records and ManagedAttribute metadata; requires both matching requiredCourse and enabled revokeOnExpTraining.
+11. Scan-only mode  |  Lines 569–585: Logs eligible records and bypasses email when scanning.
+12. Email notification and cleanup  |  Lines 587–722: Builds template arguments, sends to employee with manager CC, records outcomes, and closes JDBC resources.
+13. Task result attributes  |  Lines 725–875: Publishes configuration, counters, user lists and errors to TaskResult and returns Success.
+
+ Imports
+Lines 2–35 | Overview: Dependencies for identity, catalog, configuration, JDBC, collections and logging.
+2  Imports IIQ user object.
+002  import sailpoint.object.Identity;
+3  Imports identity access record.
+003  import sailpoint.object.IdentityEntitlement;
+4  Imports catalog entitlement metadata.
+004  import sailpoint.object.ManagedAttribute;
+5  Imports application object (not directly referenced by class name later).
+005  import sailpoint.object.Application;
+6  Imports configuration object.
+006  import sailpoint.object.Custom;
+7  Imports notification template.
+007  import sailpoint.object.EmailTemplate;
+8  Imports recipient and delivery options.
+008  import sailpoint.object.EmailOptions;
+9  Imports task output object (injected variable is used; class not explicitly referenced later).
+009  import sailpoint.object.TaskResult;
+10  Imports metadata and result wrapper.
+010  import sailpoint.object.Attributes;
+11  Imports object query configuration.
+011  import sailpoint.object.QueryOptions;
+12  Imports query predicate.
+012  import sailpoint.object.Filter;
+14  Imports catalog lookup helper.
+014  import sailpoint.api.ManagedAttributer;
+16  Imports explicit validation failure.
+016  import sailpoint.tools.GeneralException;
+17  Imports boolean, empty-string and CSV helpers.
+017  import sailpoint.tools.Util;
+19  Imports ordered collection interface.
+019  import java.util.List;
+20  Imports list implementation.
+020  import java.util.ArrayList;
+21  Imports unique collection interface.
+021  import java.util.Set;
+22  Imports unordered unique collection.
+022  import java.util.HashSet;
+23  Imports key-value interface.
+023  import java.util.Map;
+24  Imports insertion-ordered map.
+024  import java.util.LinkedHashMap;
+25  Imports date class (unused).
+025  import java.util.Date;
+26  Imports calendar class (unused).
+026  import java.util.Calendar;
+27  Imports iterator interface (unused).
+027  import java.util.Iterator;
+28  Imports locale-independent uppercase conversion.
+028  import java.util.Locale;
+30  Imports JDBC connection.
+030  import java.sql.Connection;
+31  Imports SQL statement.
+031  import java.sql.PreparedStatement;
+32  Imports SQL cursor.
+032  import java.sql.ResultSet;
+33  Imports expiration date/time.
+033  import java.sql.Timestamp;
+35  Imports Log4j logger.
+035  import org.apache.log4j.Logger;
+Section outcome: Dependencies for identity, catalog, configuration, JDBC, collections and logging.
+
+ 1. Configuration
+Lines 38–58 | Overview: Defines object names, default task inputs and the original email safety switch.
+42–44  Creates a named Log4j logger for this rule.
+042  Logger logger = Logger.getLogger(
+043      "com.pge.rule.SAPTrainingExpirationNotification"
+044  );
+46  Names the Custom object to retrieve.
+046  String CUSTOM_OBJECT_NAME = "SAP Training Custom";
+47  Names the list attribute that governs allowed courses.
+047  String CUSTOM_COURSE_ATTRIBUTE = "SAP Training List";
+49–50  Names the existing warning email template.
+049  String EMAIL_TEMPLATE_NAME =
+050      "PGE-EmailTemplate-Training-Warning";
+52  Defaults to all three supported notification days.
+052  String daysBefore = "30,15,7";
+53  Defaults the reported training mode to ALL; no branching on this value occurs later.
+053  String trainingMode = "ALL";
+54  Defaults to scan-only for safety.
+054  String scanOnly = "true";
+56–58  Original independent safety switch prevents live sending even when scanOnly is false.
+056  // Additional safety switch.
+057  // Set true only after controlled TEST validation.
+058  boolean allowEmailSending = false;
+Section outcome: Defines object names, default task inputs and the original email safety switch.
+
+ 2. Counters and results
+Lines 61–89 | Overview: Initializes execution metrics, unique-user sets and resource handles.
+65  Counts distinct courses after filtering.
+065  int coursesProcessed = 0;
+66  Counts matching database rows before duplicate suppression.
+066  int matchingTrainingRecords = 0;
+67  Counts successful identity resolutions per unique notification key, not necessarily unique people.
+067  int identitiesFound = 0;
+68  Counts unresolved identities per processed key.
+068  int identitiesMissing = 0;
+69  Counts records with at least one qualifying entitlement.
+069  int recordsWithAccessImpact = 0;
+70  Counts email calls that return without exception, not confirmed inbox deliveries.
+070  int emailsSent = 0;
+71  Counts caught identity, entitlement and email errors.
+071  int processingErrors = 0;
+72  Counts records without qualifying access.
+072  int skippedNoQualifyingAccess = 0;
+73  Counts eligible records skipped because employee email is missing in live mode.
+073  int skippedNoEmail = 0;
+74  Counts rows rejected by the course allowlist before the selected-day check.
+074  int skippedOutsideConfiguration = 0;
+76  Stores unique candidate CORPIDs.
+076  Set allCandidateUsers = new HashSet();
+77  Stores unique eligible CORPIDs.
+077  Set allEligibleUsers = new HashSet();
+78  Stores unique CORPIDs for successful email submissions.
+078  Set allSubmittedUsers = new HashSet();
+80  Collects exception descriptions for the task result.
+080  List processingErrorDetails = new ArrayList();
+82  Creates an insertion-ordered map for result fields.
+082  Map resultAttributes = new LinkedHashMap();
+84–86  Declares JDBC handles as null so cleanup can test whether each was acquired.
+084  Connection conn = null;
+085  PreparedStatement ps = null;
+086  ResultSet rs = null;
+88–89  Declares Custom and email template references for later lookup.
+088  Custom trainingCustom = null;
+089  EmailTemplate template = null;
+Section outcome: Initializes execution metrics, unique-user sets and resource handles.
+
+ 3. Read task configuration
+Lines 92–137 | Overview: Overrides defaults using config and determines whether email execution is permitted.
+96–102  Documents expected task configuration keys and injected config binding.
+096  // The existing TaskDefinition can supply:
+097  // daysBeforeExpToNotify
+098  // trainingMode
+099  // scanOnly
+100  //
+101  // The 'config' variable must be supplied by the
+102  // task executor, as in the existing implementation.
+104  Only reads overrides when config is non-null; the variable must still be supplied by the executor.
+104  if (config != null) {
+106–107  Reads daysBeforeExpToNotify from task configuration.
+106      Object daysValue =
+107          config.get("daysBeforeExpToNotify");
+109–111  If supplied, converts the value to a string and replaces the default days.
+109      if (daysValue != null) {
+110          daysBefore = String.valueOf(daysValue);
+111      }
+113–114  Reads trainingMode from config, not the trainings key used in earlier task definitions.
+113      Object modeValue =
+114          config.get("trainingMode");
+116–118  Overrides the reported mode when provided.
+116      if (modeValue != null) {
+117          trainingMode = String.valueOf(modeValue);
+118      }
+120–121  Reads the scanOnly checkbox value.
+120      Object scanValue =
+121          config.get("scanOnly");
+123–126  Converts a non-null value to string; otherwise retains the default true.
+123      if (scanValue != null) {
+124          scanOnly = String.valueOf(scanValue);
+125      }
+126  }
+128–129  Only case-insensitive literal false enables live mode; whitespace is not trimmed in this source.
+128  boolean isScanOnly =
+129      !"false".equalsIgnoreCase(scanOnly);
+131–137  Throws GeneralException if live mode is requested while the independent safety flag is false.
+131  if (!isScanOnly && !allowEmailSending) {
+133      throw new GeneralException(
+134          "Email sending is disabled. " +
+135          "Use scanOnly=true during testing."
+136      );
+137  }
+Section outcome: Overrides defaults using config and determines whether email execution is permitted.
+
+ 4. Validate notification intervals
+Lines 140–177 | Overview: Parses comma-separated days, permits only 7, 15 and 30, and rejects empty configurations.
+144  Creates a set to store unique validated integer intervals.
+144  Set notificationDays = new HashSet();
+146  Splits the comma-separated days string into tokens.
+146  String[] configuredDays = daysBefore.split(",");
+148  Loops over each token by index.
+148  for (int i = 0; i < configuredDays.length; i++) {
+150  Trims surrounding whitespace from the current token.
+150      String value = configuredDays[i].trim();
+152–154  Skips empty tokens without stopping the loop.
+152      if (value.length() == 0) {
+153          continue;
+154      }
+156  Parses the token as an integer; invalid numeric text throws NumberFormatException.
+156      int day = Integer.parseInt(value);
+158–165  Rejects any integer other than 7, 15 or 30 using an AND condition and descriptive exception.
+158      if (day != 7 && day != 15 && day != 30) {
+160          throw new GeneralException(
+161              "Unsupported notification interval: " +
+162              day +
+163              ". Allowed values are 7,15,30."
+164          );
+165      }
+167–170  Boxes the integer and inserts it into the set, eliminating duplicates.
+167      notificationDays.add(
+168          Integer.valueOf(day)
+169      );
+170  }
+172–177  Rejects a configuration with no valid intervals.
+172  if (notificationDays.isEmpty()) {
+174      throw new GeneralException(
+175          "No valid notification intervals configured."
+176      );
+177  }
+Section outcome: Parses comma-separated days, permits only 7, 15 and 30, and rejects empty configurations.
+
+ 5. Load courses from SAP Training Custom
+Lines 180–241 | Overview: Reads and normalizes the configured course allowlist; fails if configuration is missing.
+184  Creates a unique set of normalized course IDs.
+184  Set configuredCourses = new HashSet();
+186–189  Retrieves the named Custom object using the SailPoint context.
+186  trainingCustom = context.getObjectByName(
+187      Custom.class,
+188      CUSTOM_OBJECT_NAME
+189  );
+191–197  Fails immediately if the object does not exist.
+191  if (trainingCustom == null) {
+193      throw new GeneralException(
+194          "Custom object not found: " +
+195          CUSTOM_OBJECT_NAME
+196      );
+197  }
+199–202  Reads the SAP Training List attribute as a list.
+199  List customCourses =
+200      trainingCustom.getList(
+201          CUSTOM_COURSE_ATTRIBUTE
+202      );
+204–210  Rejects a null or empty course list.
+204  if (customCourses == null ||
+205      customCourses.isEmpty()) {
+207      throw new GeneralException(
+208          "SAP Training List is empty."
+209      );
+210  }
+212  Iterates over every configured course entry.
+212  for (Object courseObj : customCourses) {
+214–216  Skips null entries.
+214      if (courseObj == null) {
+215          continue;
+216      }
+218–219  Converts the entry to text and trims whitespace.
+218      String courseId =
+219          String.valueOf(courseObj).trim();
+221–227  Adds nonblank course IDs in locale-independent uppercase; duplicates collapse.
+221      if (courseId.length() > 0) {
+223          configuredCourses.add(
+224              courseId.toUpperCase(Locale.ROOT)
+225          );
+226      }
+227  }
+229–234  Fails if all entries were invalid or blank.
+229  if (configuredCourses.isEmpty()) {
+231      throw new GeneralException(
+232          "No valid courses found in SAP Training List."
+233      );
+234  }
+236–239  Logs the normalized course set.
+236  logger.info(
+237      "SAP Training Notification | Configured courses: " +
+238      configuredCourses
+239  );
+241  Evicts the Custom object from the context cache; does not delete it.
+241  context.decache(trainingCustom);
+Section outcome: Reads and normalizes the configured course allowlist; fails if configuration is missing.
+
+ 6. Load email template
+Lines 244–262 | Overview: Loads the warning template only for notification mode.
+248  Only enters template initialization in live mode.
+248  if (!isScanOnly) {
+250–253  Retrieves the named EmailTemplate from IIQ.
+250      template = context.getObjectByName(
+251          EmailTemplate.class,
+252          EMAIL_TEMPLATE_NAME
+253      );
+255–262  Throws an exception if the template is missing; scan-only mode does not validate template existence.
+255      if (template == null) {
+257          throw new GeneralException(
+258              "Email template not found: " +
+259              EMAIL_TEMPLATE_NAME
+260          );
+261      }
+262  }
+Section outcome: Loads the warning template only for notification mode.
+
+ 7. Database query
+Lines 265–326 | Overview: Reads SQL Server training rows at supported expiration intervals and initializes per-run deduplication.
+269–275  Comments describe the read-only query and subsequent course filtering.
+269  // This query retrieves training records whose
+270  // expiration falls on one of the configured days.
+271  //
+272  // Course filtering is performed using the
+273  // SAP Training Custom list.
+274  //
+275  // It intentionally does not modify TRAINING data.
+277  Begins the JDBC try/finally scope.
+277  try {
+279  Obtains a JDBC connection through the IIQ context.
+279      conn = context.getJdbcConnection();
+281–282  Starts SQL and selects corporate ID, course ID and expiration timestamp.
+281      String sql =
+282          "SELECT CORPID, COURSE_ID, EXPIRES, " +
+283–284  Calculates calendar days remaining using SQL Server date casts and DATEDIFF; aliases the result DAYS_LEFT.
+283          "DATEDIFF(DAY, CAST(GETDATE() AS DATE), " +
+284          "CAST(EXPIRES AS DATE)) AS DAYS_LEFT " +
+285  Reads the TRAINING table.
+285          "FROM TRAINING " +
+286–288  Excludes rows with null corporate ID, course ID or expiration.
+286          "WHERE CORPID IS NOT NULL " +
+287          "AND COURSE_ID IS NOT NULL " +
+288          "AND EXPIRES IS NOT NULL " +
+289–290  Restricts SQL to the fixed superset 7,15,30; selected task intervals are applied later in Java.
+289          "AND DATEDIFF(DAY, CAST(GETDATE() AS DATE), " +
+290          "CAST(EXPIRES AS DATE)) IN (7,15,30) " +
+291  Orders rows by course, corporate ID and expiration.
+291          "ORDER BY COURSE_ID, CORPID, EXPIRES";
+293  Prepares the SQL statement; no bind parameters are used here.
+293      ps = conn.prepareStatement(sql);
+294  Executes the SELECT and obtains the result cursor.
+294      rs = ps.executeQuery();
+296  Tracks unique courses that pass filters.
+296      Set processedCourses = new HashSet();
+297  Tracks notification keys already encountered in this run.
+297      Set processedNotifications = new HashSet();
+299–300  Creates the catalog lookup helper using the current context.
+299      ManagedAttributer managedAttributer =
+300          new ManagedAttributer(context);
+302  Advances through the JDBC result rows until exhausted.
+302      while (rs.next()) {
+304–305  Reads CORPID as a string.
+304          String corpId =
+305              rs.getString("CORPID");
+307–308  Reads COURSE_ID as a string.
+307          String thisCourseId =
+308              rs.getString("COURSE_ID");
+310–311  Reads EXPIRES as a JDBC Timestamp.
+310          Timestamp expiration =
+311              rs.getTimestamp("EXPIRES");
+313–314  Reads calculated DAYS_LEFT as an integer.
+313          int daysLeft =
+314              rs.getInt("DAYS_LEFT");
+316–320  Defensively skips rows with null required values.
+316          if (corpId == null ||
+317              thisCourseId == null ||
+318              expiration == null) {
+319              continue;
+320          }
+322–323  Trims corporate and course IDs; does not explicitly reject blank IDs.
+322          corpId = corpId.trim();
+323          thisCourseId = thisCourseId.trim();
+325–326  Normalizes course ID to uppercase for allowlist matching.
+325          String normalizedCourse =
+326              thisCourseId.toUpperCase(Locale.ROOT);
+Section outcome: Reads SQL Server training rows at supported expiration intervals and initializes per-run deduplication.
+
+ 8. Filter by SAP Training List
+Lines 328–362 | Overview: Applies the course allowlist and selected days before counting candidates and deduplicating records.
+332–337  Rejects courses not configured in the Custom object, increments outside-configuration count and skips the row.
+332          if (!configuredCourses.contains(
+333                  normalizedCourse)) {
+335              skippedOutsideConfiguration++;
+336              continue;
+337          }
+339–342  Skips rows whose remaining days are not selected by the task.
+339          if (!notificationDays.contains(
+340                  Integer.valueOf(daysLeft))) {
+341              continue;
+342          }
+344  Records the distinct accepted course.
+344          processedCourses.add(normalizedCourse);
+346  Increments matching row count before deduplication.
+346          matchingTrainingRecords++;
+347  Adds CORPID to the unique candidate set before identity resolution.
+347          allCandidateUsers.add(corpId);
+349–354  Builds a deduplication key from CORPID, normalized course and full timestamp, despite the comment referring to date.
+349          // Prevent duplicate notifications for the
+350          // same identity/course/expiration date.
+351          String notificationKey =
+352              corpId + "|" +
+353              normalizedCourse + "|" +
+354              String.valueOf(expiration);
+356–359  Skips a key already encountered in this run.
+356          if (processedNotifications.contains(
+357                  notificationKey)) {
+358              continue;
+359          }
+361–362  Marks the key as processed before identity lookup; failed records are not retried within this run.
+361          processedNotifications.add(
+362              notificationKey
+Section outcome: Applies the course allowlist and selected days before counting candidates and deduplicating records.
+
+ 9. Resolve identity
+Lines 365–404 | Overview: Resolves CORPID to an IIQ identity and records missing identities or exceptions.
+369  Initializes the current identity reference.
+369          Identity nextIdentity = null;
+371  Begins exception handling for identity resolution.
+371          try {
+373–377  Looks up the Identity by name equal to CORPID.
+373              nextIdentity =
+374                  context.getObjectByName(
+375                      Identity.class,
+376                      corpId
+377                  );
+379–389  If no identity exists, increments missing count, logs warning and skips the row.
+379              if (nextIdentity == null) {
+381                  identitiesMissing++;
+383                  logger.warn(
+384                      "SAP Training Notification | " +
+385                      "Identity not found: " + corpId
+386                  );
+388                  continue;
+389              }
+391  Increments successful resolution count.
+391              identitiesFound++;
+393–404  Catches identity exceptions, increments error count, records CORPID and exception text, then skips the row.
+393          } catch (Exception identityError) {
+395              processingErrors++;
+397              processingErrorDetails.add(
+398                  "Identity=" + corpId +
+399                  " | " +
+400                  identityError.toString()
+401              );
+403              continue;
+404          }
+Section outcome: Resolves CORPID to an IIQ identity and records missing identities or exceptions.
+
+ 10. Check assigned entitlements
+Lines 406–567 | Overview: Looks up IdentityEntitlement records and ManagedAttribute metadata; requires both matching requiredCourse and enabled revokeOnExpTraining.
+410–411  Creates a list of qualifying IdentityEntitlement objects for the current training record.
+410          List qualifyingEntitlements =
+411              new ArrayList();
+413  Begins entitlement-check exception scope.
+413          try {
+415–416  Creates QueryOptions for an IIQ object query.
+415              QueryOptions qo =
+416                  new QueryOptions();
+418–423  Filters IdentityEntitlement objects by the resolved identity ID.
+418              qo.addFilter(
+419                  Filter.eq(
+420                      "identity.id",
+421                      nextIdentity.getId()
+422                  )
+423              );
+425–429  Retrieves all matching IdentityEntitlement records into a list.
+425              List identityEntitlements =
+426                  context.getObjects(
+427                      IdentityEntitlement.class,
+428                      qo
+429                  );
+431–434  Replaces a null result with an empty list.
+431              if (identityEntitlements == null) {
+432                  identityEntitlements =
+433                      new ArrayList();
+434              }
+436–437  Loops over the returned entitlement objects.
+436              for (Object entitlementObj :
+437                      identityEntitlements) {
+439–441  Casts the current object to IdentityEntitlement.
+439                  IdentityEntitlement ie =
+440                      (IdentityEntitlement)
+441                      entitlementObj;
+443–447  Skips records missing application, attribute name or value.
+443                  if (ie.getApplication() == null ||
+444                      ie.getName() == null ||
+445                      ie.getValue() == null) {
+446                      continue;
+447                  }
+449  Initializes the catalog object reference.
+449                  ManagedAttribute ma = null;
+451  Begins a separate catalog lookup try block.
+451                  try {
+453–458  Resolves ManagedAttribute by application ID, entitlement attribute name and value.
+453                      ma = managedAttributer.get(
+454                          context,
+455                          ie.getApplication().getId(),
+456                          ie.getName(),
+457                          ie.getValue()
+458                      );
+460–469  Logs lookup exceptions at debug level and skips that entitlement; does not increment processingErrors.
+460                  } catch (Exception lookupError) {
+462                      logger.debug(
+463                          "ManagedAttribute lookup failed " +
+464                          "for identity " + corpId,
+465                          lookupError
+466                      );
+468                      continue;
+469                  }
+471–473  Skips entitlements without a catalog match.
+471                  if (ma == null) {
+472                      continue;
+473                  }
+475–476  Retrieves the catalog metadata attributes.
+475                  Attributes attrs =
+476                      ma.getAttributes();
+478–480  Skips catalog objects without attributes.
+478                  if (attrs == null) {
+479                      continue;
+480                  }
+482–487  Converts revokeOnExpTraining metadata to boolean using Util.otob.
+482                  boolean revokeEnabled =
+483                      Util.otob(
+484                          attrs.get(
+485                              "revokeOnExpTraining"
+486                          )
+487                      );
+489–490  Reads requiredCourse metadata.
+489                  Object requiredObj =
+490                      attrs.get("requiredCourse");
+492–495  Skips access if revoke is disabled or requiredCourse is absent.
+492                  if (!revokeEnabled ||
+493                      requiredObj == null) {
+494                      continue;
+495                  }
+497–498  Converts requiredCourse to a string.
+497                  String requiredCourse =
+498                      String.valueOf(requiredObj);
+500–503  Skips null/empty course text according to Util.isNullOrEmpty.
+500                  if (Util.isNullOrEmpty(
+501                          requiredCourse)) {
+502                      continue;
+503                  }
+505–508  Parses comma-separated required courses into a list.
+505                  List requiredCourses =
+506                      Util.csvToList(
+507                          requiredCourse
+508                      );
+510  Initializes the course-match flag to false.
+510                  boolean courseMatches = false;
+512–513  Loops over the entitlement's required course values.
+512                  for (Object requiredObjItem :
+513                          requiredCourses) {
+515–517  Skips null course entries.
+515                      if (requiredObjItem == null) {
+516                          continue;
+517                      }
+519–522  Converts the required course entry to trimmed text.
+519                      String required =
+520                          String.valueOf(
+521                              requiredObjItem
+522                          ).trim();
+524–530  Compares the current expiring course case-insensitively; marks a match and exits the inner loop on success.
+524                      if (normalizedCourse.equalsIgnoreCase(
+525                              required)) {
+527                          courseMatches = true;
+528                          break;
+529                      }
+530                  }
+532–534  Skips this entitlement if no required course matched.
+532                  if (!courseMatches) {
+533                      continue;
+534                  }
+536–537  Adds the original IdentityEntitlement to the qualifying list, preserving template-compatible access details.
+536                  qualifyingEntitlements.add(ie);
+537              }
+539–551  Catches entitlement-processing exceptions, increments errors, stores identity/course/error details and skips the entire training row.
+539          } catch (Exception entitlementError) {
+541              processingErrors++;
+543              processingErrorDetails.add(
+544                  "Entitlement check failed | " +
+545                  corpId + " | " +
+546                  thisCourseId + " | " +
+547                  entitlementError.toString()
+548              );
+550              continue;
+551          }
+553–564  If no qualifying access remains, increments skip counter, logs identity/course and moves to the next row.
+553          if (qualifyingEntitlements.isEmpty()) {
+555              skippedNoQualifyingAccess++;
+557              logger.debug(
+558                  "SAP Training Notification | " +
+559                  "No qualifying entitlement for " +
+560                  corpId + " | " + thisCourseId
+561              );
+563              continue;
+564          }
+566  Increments the access-impact record counter.
+566          recordsWithAccessImpact++;
+567  Adds the corporate ID to the unique eligible-user set.
+567          allEligibleUsers.add(corpId);
+Section outcome: Looks up IdentityEntitlement records and ManagedAttribute metadata; requires both matching requiredCourse and enabled revokeOnExpTraining.
+
+ 11. Scan-only mode
+Lines 569–585 | Overview: Logs eligible records and bypasses email when scanning.
+573–585  In scan-only mode, logs identity, course, remaining days and entitlement count, then skips email processing.
+573          if (isScanOnly) {
+575              logger.info(
+576                  "SCAN ONLY | Eligible identity=" +
+577                  corpId +
+578                  " | Course=" + thisCourseId +
+579                  " | DaysLeft=" + daysLeft +
+580                  " | Entitlements=" +
+581                  qualifyingEntitlements.size()
+582              );
+584              continue;
+585          }
+Section outcome: Logs eligible records and bypasses email when scanning.
+
+ 12. Email notification and cleanup
+Lines 587–722 | Overview: Builds template arguments, sends to employee with manager CC, records outcomes, and closes JDBC resources.
+591  Begins the email exception scope.
+591          try {
+593–594  Reads employee email from the Identity.
+593              String employeeEmail =
+594                  nextIdentity.getEmail();
+596–607  If employee email is absent, increments skippedNoEmail, logs warning and skips the row.
+596              if (Util.isNullOrEmpty(
+597                      employeeEmail)) {
+599                  skippedNoEmail++;
+601                  logger.warn(
+602                      "No email address for " +
+603                      corpId
+604                  );
+606                  continue;
+607              }
+609–610  Creates an ordered map of template arguments.
+609              Map mailArgs =
+610                  new LinkedHashMap();
+612–613  Reads the identity display name.
+612              String displayName =
+613                  nextIdentity.getDisplayName();
+615–619  Falls back to identity name if display name is missing.
+615              if (Util.isNullOrEmpty(
+616                      displayName)) {
+617                  displayName =
+618                      nextIdentity.getName();
+619              }
+621–624  Supplies identityDisplayName to the template.
+621              mailArgs.put(
+622                  "identityDisplayName",
+623                  displayName
+624              );
+626–629  Supplies the original trimmed training course ID.
+626              mailArgs.put(
+627                  "training",
+628                  thisCourseId
+629              );
+631–634  Supplies the training expiration timestamp.
+631              mailArgs.put(
+632                  "expirationDate",
+633                  expiration
+634              );
+636–639  Supplies the qualifying IdentityEntitlement list for the access warning table.
+636              mailArgs.put(
+637                  "entitlementsToBeRevoked",
+638                  qualifyingEntitlements
+639              );
+641–645  Supplies the training expiration as praExpiration; this is not an independently retrieved background-check date.
+641              // Preserve the existing template argument.
+642              mailArgs.put(
+643                  "praExpiration",
+644                  expiration
+645              );
+647–651  Creates EmailOptions with employee email as recipient and the argument map.
+647              EmailOptions options =
+648                  new EmailOptions(
+649                      employeeEmail,
+650                      mailArgs
+651                  );
+653–654  Retrieves the user's manager Identity.
+653              Identity manager =
+654                  nextIdentity.getManager();
+656–663  Sets manager email as CC only when manager and email exist; otherwise employee-only sending continues.
+656              if (manager != null &&
+657                  !Util.isNullOrEmpty(
+658                      manager.getEmail())) {
+660                  options.setCc(
+661                      manager.getEmail()
+662                  );
+663              }
+665  Requests immediate email sending.
+665              options.setSendImmediate(true);
+666  Requests no retry through EmailOptions.
+666              options.setNoRetry(true);
+668–671  Invokes the IIQ email notification API with template and options.
+668              context.sendEmailNotification(
+669                  template,
+670                  options
+671              );
+673  Increments submission count only after the API call returns normally.
+673              emailsSent++;
+674  Adds the CORPID to the unique submitted-user set.
+674              allSubmittedUsers.add(corpId);
+676–680  Logs the successful submission with identity and course.
+676              logger.info(
+677                  "SAP Training Notification submitted | " +
+678                  "Identity=" + corpId +
+679                  " | Course=" + thisCourseId
+680              );
+682–697  Catches email exceptions, increments error count, records details and logs the exception; processing continues with later rows.
+682          } catch (Exception emailError) {
+684              processingErrors++;
+686              processingErrorDetails.add(
+687                  "Email failed | " +
+688                  corpId + " | " +
+689                  thisCourseId + " | " +
+690                  emailError.toString()
+691              );
+693              logger.error(
+694                  "SAP Training notification failed",
+695                  emailError
+696              );
+697          }
+698  Closes the result-set iteration loop.
+698      }
+700–701  Sets coursesProcessed to the number of distinct courses accepted by filters.
+700      coursesProcessed =
+701          processedCourses.size();
+703  Enters finally whether the database processing succeeds or throws.
+703  } finally {
+705–709  Closes the result set if acquired; suppresses cleanup exceptions.
+705      if (rs != null) {
+706          try {
+707              rs.close();
+708          } catch (Exception e) {}
+709      }
+711–715  Closes the prepared statement if acquired; suppresses cleanup exceptions.
+711      if (ps != null) {
+712          try {
+713              ps.close();
+714          } catch (Exception e) {}
+715      }
+717–722  Closes the connection if acquired; suppresses cleanup exceptions and exits the finally block.
+717      if (conn != null) {
+718          try {
+719              conn.close();
+720          } catch (Exception e) {}
+721      }
+722  }
+Section outcome: Builds template arguments, sends to employee with manager CC, records outcomes, and closes JDBC resources.
+
+ 13. Task result attributes
+Lines 725–875 | Overview: Publishes configuration, counters, user lists and errors to TaskResult and returns Success.
+729–732  Writes Result to the result map using "Success". 
+729  resultAttributes.put(
+730      "Result",
+731      "Success"
+732  );
+734–737  Writes trainingConfigurationSource to the result map using "SAP Training Custom / SAP Training List". 
+734  resultAttributes.put(
+735      "trainingConfigurationSource",
+736      "SAP Training Custom / SAP Training List"
+737  );
+739–742  Writes configuredCourseCount to the result map using configuredCourses.size(). 
+739  resultAttributes.put(
+740      "configuredCourseCount",
+741      configuredCourses.size()
+742  );
+744–747  Writes configuredCourses to the result map using new ArrayList(configuredCourses). Converts the set to a list for task output.
+744  resultAttributes.put(
+745      "configuredCourses",
+746      new ArrayList(configuredCourses)
+747  );
+749–752  Writes notificationDays to the result map using daysBefore. 
+749  resultAttributes.put(
+750      "notificationDays",
+751      daysBefore
+752  );
+754–757  Writes trainingMode to the result map using trainingMode. 
+754  resultAttributes.put(
+755      "trainingMode",
+756      trainingMode
+757  );
+759–762  Writes scanOnly to the result map using Boolean.valueOf(isScanOnly). 
+759  resultAttributes.put(
+760      "scanOnly",
+761      Boolean.valueOf(isScanOnly)
+762  );
+764–767  Writes coursesProcessed to the result map using coursesProcessed. 
+764  resultAttributes.put(
+765      "coursesProcessed",
+766      coursesProcessed
+767  );
+769–772  Writes matchingTrainingRecords to the result map using matchingTrainingRecords. 
+769  resultAttributes.put(
+770      "matchingTrainingRecords",
+771      matchingTrainingRecords
+772  );
+774–777  Writes candidateUsers to the result map using allCandidateUsers.size(). 
+774  resultAttributes.put(
+775      "candidateUsers",
+776      allCandidateUsers.size()
+777  );
+779–782  Writes allCandidateUsers to the result map using new ArrayList(allCandidateUsers). Converts the set to a list for task output.
+779  resultAttributes.put(
+780      "allCandidateUsers",
+781      new ArrayList(allCandidateUsers)
+782  );
+784–787  Writes identitiesFound to the result map using identitiesFound. 
+784  resultAttributes.put(
+785      "identitiesFound",
+786      identitiesFound
+787  );
+789–792  Writes identitiesMissing to the result map using identitiesMissing. 
+789  resultAttributes.put(
+790      "identitiesMissing",
+791      identitiesMissing
+792  );
+794–797  Writes recordsWithAccessImpact to the result map using recordsWithAccessImpact. 
+794  resultAttributes.put(
+795      "recordsWithAccessImpact",
+796      recordsWithAccessImpact
+797  );
+799–802  Writes eligibleUsers to the result map using allEligibleUsers.size(). 
+799  resultAttributes.put(
+800      "eligibleUsers",
+801      allEligibleUsers.size()
+802  );
+804–807  Writes allEligibleUsers to the result map using new ArrayList(allEligibleUsers). Converts the set to a list for task output.
+804  resultAttributes.put(
+805      "allEligibleUsers",
+806      new ArrayList(allEligibleUsers)
+807  );
+809–812  Writes emailsSent to the result map using emailsSent. 
+809  resultAttributes.put(
+810      "emailsSent",
+811      emailsSent
+812  );
+814–817  Writes allSubmittedUsers to the result map using new ArrayList(allSubmittedUsers). Converts the set to a list for task output.
+814  resultAttributes.put(
+815      "allSubmittedUsers",
+816      new ArrayList(allSubmittedUsers)
+817  );
+819–822  Writes skippedNoQualifyingAccess to the result map using skippedNoQualifyingAccess. 
+819  resultAttributes.put(
+820      "skippedNoQualifyingAccess",
+821      skippedNoQualifyingAccess
+822  );
+824–827  Writes skippedNoEmail to the result map using skippedNoEmail. 
+824  resultAttributes.put(
+825      "skippedNoEmail",
+826      skippedNoEmail
+827  );
+829–832  Writes skippedOutsideConfiguration to the result map using skippedOutsideConfiguration. 
+829  resultAttributes.put(
+830      "skippedOutsideConfiguration",
+831      skippedOutsideConfiguration
+832  );
+834–837  Writes processingErrors to the result map using processingErrors. 
+834  resultAttributes.put(
+835      "processingErrors",
+836      processingErrors
+837  );
+839–842  Writes processingErrorDetails to the result map using processingErrorDetails. 
+839  resultAttributes.put(
+840      "processingErrorDetails",
+841      processingErrorDetails
+842  );
+844–849  For scan-only runs, writes an explicit no-email summary.
+844  if (isScanOnly) {
+846      resultAttributes.put(
+847          "notificationsSent",
+848          "SCAN ONLY - No emails sent"
+849      );
+851–858  For live runs, writes the number of email submissions.
+851  } else {
+853      resultAttributes.put(
+854          "notificationsSent",
+855          "Email notifications submitted: " +
+856          emailsSent
+857      );
+858  }
+860–865  If a TaskResult is supplied, wraps the result map in Attributes and sets it on the task result.
+860  if (taskResult != null) {
+862      taskResult.setAttributes(
+863          new Attributes(resultAttributes)
+864      );
+865  }
+867–873  Logs final candidate, eligible, email and error totals.
+867  logger.info(
+868      "SAP Training Notification completed | " +
+869      "Candidates=" + allCandidateUsers.size() +
+870      " | Eligible=" + allEligibleUsers.size() +
+871      " | Emails=" + emailsSent +
+872      " | Errors=" + processingErrors
+873  );
+875  Returns Success even if per-record errors were caught; uncaught exceptions prevent reaching this line.
+875  return "Success";
+Section outcome: Publishes configuration, counters, user lists and errors to TaskResult and returns Success.
+
+ Technical review and latest change
+•	Uploaded source retains allowEmailSending=false at line 58 and the guard at 131–137. The later tested change removes both and uses boolean isScanOnly = !"false".equalsIgnoreCase(String.valueOf(scanOnly).trim());. Verify the deployed version separately.
+•	No recipient redirection appears in the supplied source. Live execution would use actual employee and manager addresses unless environment-level redirection exists. Verify before testing.
+•	praExpiration is populated with the training expiration, not a verified PRA date. Correct or remove this argument after reviewing template requirements.
+•	Only ManagedAttribute metadata is checked; no Bundle resolution or separate HIPAA/NERC flag-based eligibility is implemented. CORE-9006WBT can qualify only when configured and explicitly mapped with revoke enabled.
+•	trainingMode is read and reported but never used to restrict processing. SQL always selects 7,15,30 and the Java set narrows this to the configured subset.
+•	Deduplication is per execution and uses full timestamps; repeat runs can resend. No persistent notification history is implemented.
+•	The rule does not check training status, latest record per course, identity active status or entitlement assignment validity beyond the retrieved records. Confirm business requirements.
+•	Task success can coexist with processingErrors > 0. Catalog lookup errors and missing catalog matches are not separately counted. Consider additional diagnostics and review memory/performance for large runs.
+•	Controlled testing reported candidate counts 4 → 3 → 4 when CORP-0350WBT was removed and restored. Eligible count was 1 → 0; restored eligibility was not independently confirmed in the supplied evidence.
+
+##########################################
+
+#########################################
