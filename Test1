@@ -1,3 +1,18 @@
+#####################
+Should all BOT accounts be onboarded into PAPM regardless of domain, environment, and risk score?
+
+Can BOT and Service Accounts share the same AMPS-based PAPM security group?
+
+Should requesters automatically receive PAPM group membership or request it separately?
+
+Is the requirement applicable to existing BOT accounts or only newly created accounts?
+
+Can we reuse the existing Remedy work-order configuration and PAPM support team?
+
+What should happen if BOT account creation succeeds but PAPM onboarding fails?
+#############
+
+
 #########################
 BOT Account Creation Enhancement – PAPM Integration
 
