@@ -1,54 +1,4 @@
-#####################
-Should all BOT accounts be onboarded into PAPM regardless of domain, environment, and risk score?
-
-Can BOT and Service Accounts share the same AMPS-based PAPM security group?
-
-Should requesters automatically receive PAPM group membership or request it separately?
-
-Is the requirement applicable to existing BOT accounts or only newly created accounts?
-
-Can we reuse the existing Remedy work-order configuration and PAPM support team?
-
-What should happen if BOT account creation succeeds but PAPM onboarding fails?
-#############
-
-
-#########################
-BOT Account Creation Enhancement – PAPM Integration
-
-Current Status: Technical investigation completed; implementation design in progress.
-
-Progress and Findings:
-
-* Reviewed the existing Service Account workflow (PGE-Workflow-Service-Account-Management) and identified reusable functionality for PAPM security group creation, group existence validation, and Remedy work-order generation.
-* Identified the following workflow steps for potential reuse:
-    * Build Group Creation Plan
-    * Compile and Provision
-    * Submit WO for PAPM
-* Reviewed the BOT Account workflow (PGE-Workflow-BOT-Account-Management) and identified the appropriate integration point after account provisioning and before notification.
-* Confirmed that the BOT workflow already utilizes PGE-Custom-AMPS to retrieve application information, which can potentially be leveraged for dynamic PAPM security group generation.
-* Reviewed the existing Remedy work-order configuration maintained in PGE-Custom-DisconnectedAppsWorkOrderValues.
-* Analyzed PGE-Workflow-ServiceAccount-LCMCreateAndUpdate to understand the approval, provisioning, and post-provisioning activities.
-* Identified a functional difference between the Service Account and BOT workflows: the existing Service Account PAPM implementation uses domain and risk-score validations, which are not currently referenced in the BOT workflow.
-
-Next Steps:
-
-* Finalize the BOT Account PAPM eligibility criteria and security group association requirements.
-* Adapt the existing Service Account PAPM functionality within the BOT Account workflow.
-* Implement provisioning-success validation to prevent PAPM onboarding for rejected, failed, or pending account creation requests.
-* Validate security group creation, existing group reuse, Remedy work-order generation, and notification behavior in DEV.
-* Review and update the relevant BOT Account job aids.
-
-Pending Clarifications:
-
-* Whether PAPM onboarding is mandatory for all BOT accounts, irrespective of domain and risk classification.
-* Whether BOT accounts should follow the existing AMPS-based PAPM security group naming and association mechanism.
-
-Overall Progress: The technical investigation and identification of reusable components have been completed. Implementation and end-to-end testing are pending finalization of the BOT-specific requirements.
-########################
-
-
-##########################
+###############################
 Rule Overview – SAP Training Expiration Notification
 
 Rule Name: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
@@ -174,11 +124,11 @@ The rule supports task-controlled scan-only and notification modes, manager CC, 
 * Duplicate prevention currently applies within a single task execution, not across repeated executions.
 * The existing PRA expiration mapping uses the training expiration date and requires separate correction if PRA information is required.
 * The overview incorporates our tested task-controlled email modification and the latest proposed date-formatting change. The latter still requires execution validation.
+#############################
 
-################################################
 
 
-#################################################
+#################################
 SAP training expiration notification
 Rule: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
 Purpose and scope
@@ -1093,6 +1043,4 @@ Section outcome: Publishes configuration, counters, user lists and errors to Tas
 •	Task success can coexist with processingErrors > 0. Catalog lookup errors and missing catalog matches are not separately counted. Consider additional diagnostics and review memory/performance for large runs.
 •	Controlled testing reported candidate counts 4 → 3 → 4 when CORP-0350WBT was removed and restored. Eligible count was 1 → 0; restored eligibility was not independently confirmed in the supplied evidence.
 
-##########################################
-
-#########################################
+##################################
