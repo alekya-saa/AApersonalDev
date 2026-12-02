@@ -1,3 +1,12 @@
+########################
+In today’s meeting need to check with Gurbir, Gargi, Sanjay
+
+Instead of 30,15,7 if they ask for 45 days can we make changes easy or is it hard as Gargi is things it is not hard coded but we did hard coded
+
+Yes, we can do it easily and also confirm from Garhi that it needs to be hardcoded or take input from task.
+########################
+
+
 #############################
 Regarding the ServiceNow integration for BOT account PAPM onboarding, we have reviewed the existing Remedy ticket creation logic and identified the ServiceNow configurations available in TEST.
 
