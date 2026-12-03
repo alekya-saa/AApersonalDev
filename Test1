@@ -1,10 +1,1 @@
-[10:46 AM, 12/3/2026] Divyang@Primary Sup-Ankur: Hi Sanjay, MJ mentioned that we don't need to work on the SN ticket creation as we are planning direct enhancement in February.
-
-Could you please confirm whether we should continue working on the current Jira? If yes, should we proceed with BOT provisioning validation, AD security group creation and membership assignment, excluding SN ticket creation, or is there any change to the overall implementation scope?
-
-As I have started working on it so just wanted to align on the scope before proceeding with further development.
-[10:47 AM, 12/3/2026] Divyang@Primary Sup-Ankur: Hi MJ, considering the planned PAPM API integration in February, should we continue working on the current Jira?
-
-Should we proceed with BOT provisioning validation, AD security group creation and membership assignment, excluding SN ticket creation, or should we put the implementation on hold?
-
-We have already completed the artifact analysis, initial workflow modifications and started dry-run testing. Just wanted to confirm the remaining scope before proceeding with further development.
+Thanks, MJ. Just to clarify, should we continue development with AD security group creation and membership assignment, leaving PAPM onboarding for February, or should we also implement SN ticket creation for now and enhance the workflow with PAPM API integration in February?
