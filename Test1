@@ -1,1 +1,15 @@
-Also, just to clarify my understanding of the PAPM onboarding process, are we onboarding the BOT account into PAPM and using the newly created AD security group to control access to that account, or are we onboarding the AD security group itself into PAPM? Does PAPM require both to be registered?
+Following discussions with MJ and considering Sanjay’s update regarding the planned PAPM API integration in February 2027, we will continue development of the BOT account creation enhancement, excluding ServiceNow ticket creation.
+
+The confirmed implementation scope includes:
+
+- Reusing the existing Service Account workflow functionality for BOT accounts.
+- Validating successful BOT account provisioning before initiating subsequent activities.
+- Creating the required UDN AD security group and assigning the appropriate group memberships.
+- Updating email notifications with instructions for requesting group access and retrieving the BOT account password through PAPM.
+- Keeping an extension point for future PAPM API integration to associate the BOT account with the newly created AD security group.
+
+The BOT workflow has been cloned, preliminary PAPM eligibility validation has been implemented, and initial dry-run testing has been performed.
+
+*Current blocker:* BOT account provisioning is failing in the test environment due to an IQService client authentication issue. Development will continue, while successful end-to-end validation remains dependent on resolving this issue.
+
+ServiceNow ticket creation will not be implemented at this stage. The actual PAPM onboarding mechanism will be revisited in February based on API availability and further discussions with the PAM team.
