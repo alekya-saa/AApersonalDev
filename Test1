@@ -1,1 +1,1 @@
-Thanks, MJ. Just to clarify, should we continue development with AD security group creation and membership assignment, leaving PAPM onboarding for February, or should we also implement SN ticket creation for now and enhance the workflow with PAPM API integration in February?
+Also, just to clarify my understanding of the PAPM onboarding process, are we onboarding the BOT account into PAPM and using the newly created AD security group to control access to that account, or are we onboarding the AD security group itself into PAPM? Does PAPM require both to be registered?
