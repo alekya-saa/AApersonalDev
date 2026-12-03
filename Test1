@@ -1,68 +1,10 @@
-########################
-In today’s meeting need to check with Gurbir, Gargi, Sanjay
+[10:46 AM, 12/3/2026] Divyang@Primary Sup-Ankur: Hi Sanjay, MJ mentioned that we don't need to work on the SN ticket creation as we are planning direct enhancement in February.
 
-Instead of 30,15,7 if they ask for 45 days can we make changes easy or is it hard as Gargi is things it is not hard coded but we did hard coded
+Could you please confirm whether we should continue working on the current Jira? If yes, should we proceed with BOT provisioning validation, AD security group creation and membership assignment, excluding SN ticket creation, or is there any change to the overall implementation scope?
 
-Yes, we can do it easily and also confirm from Garhi that it needs to be hardcoded or take input from task.
-########################
+As I have started working on it so just wanted to align on the scope before proceeding with further development.
+[10:47 AM, 12/3/2026] Divyang@Primary Sup-Ankur: Hi MJ, considering the planned PAPM API integration in February, should we continue working on the current Jira?
 
+Should we proceed with BOT provisioning validation, AD security group creation and membership assignment, excluding SN ticket creation, or should we put the implementation on hold?
 
-#############################
-Regarding the ServiceNow integration for BOT account PAPM onboarding, we have reviewed the existing Remedy ticket creation logic and identified the ServiceNow configurations available in TEST.
-
-Could you please clarify the following?
-
-1. Is there an existing SailPoint workflow, rule or integration that creates ServiceNow tickets which we can reuse for PAPM onboarding?
-2. What type of ServiceNow ticket should be created for PAPM onboarding — Service Request, RITM or another ticket type?
-3. Is there a specific PAPM catalog item, API endpoint and mandatory field mapping that we need to use?
-4. What is the ServiceNow assignment group for the PAPM support team?
-5. Can we reuse the existing ServiceNow-Test application and its OAuth configuration for ticket creation, or is a separate integration required?
-6. Could you confirm the MEA Operations email distribution list for notifications in case the ServiceNow API submission fails?
-
-If there is an existing working implementation or API documentation, could you please share it
-#############################
-
-
-##################################
-
-Analysis completed:
-
-* Reviewed the existing BOT Account Management and Service Account Management workflows, including approval, provisioning, security group creation and ticketing logic.
-* Identified the existing AMPS-based PAPM security group creation mechanism, which can be reused for BOT accounts.
-* Reviewed the AMPS Custom Object to understand application mapping and ownership details.
-* Analyzed the existing Remedy ticketing rule library and integration configuration.
-* Identified the ServiceNow applications available in TEST and successfully validated connectivity for the ServiceNow-Test application. However, the actual ServiceNow ticket creation mechanism is still under investigation.
-
-Development completed so far:
-
-* Created a separate workflow, PGE-Workflow-BOT-Account-Management-PAPM, by cloning the existing BOT workflow without modifying the original implementation.
-* Added workflow variables to support PAPM onboarding, security group creation, owner membership assignment, ticket creation and error handling.
-* Introduced a new PAPM eligibility validation step after the existing BOT account creation subprocess.
-* Configured conditional transitions to ensure that rejected requests and account modification/deletion requests do not proceed with PAPM onboarding.
-* Added diagnostic logging to validate approval and provisioning results before initiating PAPM onboarding.
-* Introduced a dry-run control for safe development of the PAPM functionality.
-
-Next steps:
-
-* Create a separate TEST QuickLink and validate the newly developed workflow using a controlled BOT account creation request.
-* Implement AMPS-based PAPM security group creation and existing group validation.
-* Implement automatic membership assignment for the four AMPS owners.
-* Identify and integrate the existing ServiceNow ticket creation mechanism.
-* Implement failure email notifications to MEA Operations.
-* Perform end-to-end functional and regression testing.
-
-The original BOT workflow and shared subprocesses remain unchanged. Development is currently progressing in TEST, and the newly added logic is yet to be validated through runtime execution.
-
-
-#################################################
-
-
-###########################################
-Short update 
-
-We have completed the initial analysis of the BOT PAPM onboarding requirement and started development in TEST. We reviewed the existing Service Account PAPM implementation, AMPS mapping, group creation logic and ticketing integration.
-
-We have created a separate BOT workflow, added preliminary PAPM eligibility validation, workflow variables and provisioning diagnostics without modifying the existing workflow.
-
-Tomorrow, we will create a separate TEST QuickLink, validate the BOT provisioning results and proceed with AMPS-based security group creation and owner membership logic. In parallel, we are investigating the ServiceNow ticket creation mechanism. We need the existing ServiceNow ticketing implementation, PAPM catalog and assignment details, and MEA Operations notification email information from the respective teams.
-#############################
+We have already completed the artifact analysis, initial workflow modifications and started dry-run testing. Just wanted to confirm the remaining scope before proceeding with further development.
