@@ -1,15 +1,167 @@
-Following discussions with MJ and considering Sanjay’s update regarding the planned PAPM API integration in February 2027, we will continue development of the BOT account creation enhancement, excluding ServiceNow ticket creation.
+For nerc,
 
-The confirmed implementation scope includes:
+As requested by the team during the code review, we have enhanced the TaskResult reporting for the SAP Training Notification Rule Non-NERC task.
 
-- Reusing the existing Service Account workflow functionality for BOT accounts.
-- Validating successful BOT account provisioning before initiating subsequent activities.
-- Creating the required UDN AD security group and assigning the appropriate group memberships.
-- Updating email notifications with instructions for requesting group access and retrieving the BOT account password through PAPM.
-- Keeping an extension point for future PAPM API integration to associate the BOT account with the newly created AD security group.
+The following changes have been implemented:
 
-The BOT workflow has been cloned, preliminary PAPM eligibility validation has been implemented, and initial dry-run testing has been performed.
+* Added detailed eligible user information, including user ID, display name, training course ID, expiration date and number of days remaining.
+* Introduced separate reporting for eligible users and users for whom email notifications were successfully submitted.
+* Added a unique notified user count to avoid duplicate user counting when multiple training courses are expiring for the same user.
+* Enhanced scan-only mode to display detailed eligible user and training information without sending notifications.
+* Updated the TaskDefinition Returns signature to display the newly introduced reporting attributes in the TaskResult UI.
 
-*Current blocker:* BOT account provisioning is failing in the test environment due to an IQService client authentication issue. Development will continue, while successful end-to-end validation remains dependent on resolving this issue.
+These changes provide better visibility into which users qualify for notifications, which courses are expiring and how many users have been notified.
 
-ServiceNow ticket creation will not be implemented at this stage. The actual PAPM onboarding mechanism will be revisited in February based on API availability and further discussions with the PAM team.
+The existing eligibility criteria and core notification logic remain unchanged. Final regression validation of the enhanced reporting is pending.
+
+
+
+----------------------------------------------------
+
+SAP Training Expiration Notification
+Consolidated code review notes • Version 2.0
+1. Purpose and scope
+Artifact	Name
+Rule	PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
+TaskDefinition	SAP Training Notification Rule Non-NERC
+Custom object	SAP Training Custom
+Configuration key	SAP Training List
+Existing email template	PGE-EmailTemplate-Training-Warning
+Rule libraries	SAP Training Policy Rule Library; SAP Training Table Rule Library
+The rule dynamically identifies users whose training is expiring in 30, 15 or 7 days and who hold entitlements associated with that training, where revokeOnExpTraining is enabled. It sends advance notifications to eligible users, with their managers in CC.
+The Custom object governs the course scope, allowing administrators to add or remove courses without modifying the rule. Enhanced TaskResult reporting captures user information, course IDs, expiration dates, days remaining and submission status.
+The rule performs notification activities only. It does not revoke access. The email template itself has not been updated. Confirm the deployed rule still references the existing template before notification-mode testing; the earlier prepared source proposed a new template reference.
+Opening statement for the review
+The enhanced SAP Training Expiration Notification rule is a configuration-driven solution that retrieves expiring training records from the LMS database and restricts processing to SAP Training List. It validates assigned entitlements against the required course and Revoke on Expired Training flag. The latest changes enhance reporting, standardize date formatting, remove the PRA argument and expose new reporting attributes through the independent Non-NERC TaskDefinition. Core eligibility logic remains unchanged.
+
+ 2. Section-wise code review notes
+Use these explanations directly during the walkthrough. Sections 3–9 retain their existing business logic; focus on the enhanced reporting and email-processing sections.
+Section	Walkthrough explanation	Latest change
+Imports	Imports SailPoint, Java, JDBC and logging classes for identity retrieval, entitlement validation, database operations, notifications and date formatting.	Date formatting
+1. Configuration	Defines Custom object name, configuration key, email template reference and default parameters.	Verify template reference
+2. Counters and Results	Initializes counters and collections for candidates, eligible users, processed courses, submissions and errors. Adds detailed reporting and unique submitted-user tracking.	Enhanced
+3. Read Task Configuration	Reads notification intervals, training configuration and scan-only setting. The task checkbox controls email execution.	Unchanged
+4. Validate Notification Intervals	Converts intervals to integers, removes duplicates and validates supported values of 30, 15 and 7 days.	Unchanged
+5. Load Courses	Retrieves SAP Training List, normalizes course IDs, removes duplicates and validates configuration.	Unchanged
+6. Load Email Template	Retrieves the configured template only in notification mode. Template content enhancement remains pending.	Unchanged content
+7. Database Query	Establishes JDBC connection and retrieves TRAINING records within notification intervals.	Unchanged
+8. Filter by SAP Training List	Excludes unconfigured courses and prevents duplicate processing within one execution.	Unchanged
+9. Resolve Identity	Resolves the SailPoint Identity using CORPID from the database.	Unchanged
+10. Check Assigned Entitlements	Resolves entitlement metadata and validates requiredCourse and revokeOnExpTraining. Captures detailed eligible user and course information.	Enhanced reporting
+11. Scan-Only Mode	Records eligibility and training details without sending emails.	Enhanced reporting
+12. Email Notification	Formats dates, removes PRA argument, includes qualifying entitlements, adds manager CC and submits email. Records successful submissions; handles errors and resource cleanup.	Enhanced
+13. TaskResult Attributes	Persists execution statistics, eligibility and submission details, unique user counts, skipped records and errors.	Enhanced
+
+ 3. Detailed explanation of latest changes
+Section 2 – Counters and Results
+Previously, reporting primarily displayed counts and identity names. New collections capture which course is expiring for each user, the expiration date and days remaining. Unique submitted-user tracking ensures a user with multiple courses is counted once in the user count.
+Section 10 – Check Assigned Entitlements
+The user must hold an entitlement whose requiredCourse matches the expiring course and whose revokeOnExpTraining flag is true. After successful validation, detailed eligibility information is captured before the scan-only decision. The eligibility conditions are unchanged.
+Section 11 – Scan-Only Mode
+When scan-only is enabled, detailed qualifying training records are reported without sending emails. Submitted notification details remain empty and submittedUsers and emailsSent remain zero.
+Section 12 – Email Notification
+Date formatting: the expiration date previously appeared as 2026-12-18 00:00:00.0. The updated display format is 18-Dec-2026. The original timestamp remains available for database processing and comparisons.
+SimpleDateFormat dateFormat =
+    new SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH);
+PRA expiration: the praExpiration argument is removed because background check expiration is not required. Previously, the training expiration date was also passed as the PRA date.
+Submission reporting: after successful email submission, the rule captures user and course details and updates the unique submitted-user count. Failed submissions are not counted as successful. User remains in To and manager in CC.
+Section 13 – TaskResult Attributes
+Attribute	Type	Purpose
+eligibleUserDetails	List of Strings	Eligible user and course details, including scan-only mode
+notificationDetails	List of Strings	Successfully submitted notification details
+submittedUsers	Integer	Unique users for whom notifications were submitted
+Illustrative detail: Identity=J2YL | DisplayName=Test User | Course=CORP-0350WBT | Expiration=18-Dec-2026 | DaysRemaining=7 | Status=Submitted
+
+ 4. TaskDefinition enhancements
+Task: SAP Training Notification Rule Non-NERC. The Returns signature is aligned with the rule output, replacing legacy NERC reporting definitions. The task remains independent of the original parent task and uses sailpoint.task.RuleExecutor.
+•	Configured courses and courses processed
+•	Matching training records
+•	Candidate user count and identity list
+•	Eligible user count and detailed training information
+•	Unique submitted-user count and total email submissions
+•	Detailed notification information
+•	Skipped records and processing errors
+•	Scan-only and notification execution status
+5. End-to-end execution flow
+Step	Processing
+1	Execute Non-NERC task; read task configuration
+2	Validate 30/15/7-day intervals
+3	Load SAP Training Custom → SAP Training List
+4	Query TRAINING database for expiring records
+5	Filter configured courses and deduplicate
+6	Resolve Identity using CORPID
+7	Validate assigned entitlements: requiredCourse matches and revokeOnExpTraining=true
+8	If no qualifying entitlement: skip record; otherwise capture eligibleUserDetails
+9	If scanOnly=true: record eligibility only. If false: submit email with manager CC and record successful submission
+10	Generate enhanced TaskResult
+6. Core eligibility criteria
+Training must exist in TRAINING, expire in exactly a selected 30/15/7-day interval, and be configured in SAP Training List. A corresponding SailPoint Identity and assigned entitlement must exist, requiredCourse must match, and revokeOnExpTraining must be true. Email submission additionally requires scan-only disabled and a user email address.
+
+ 7. Key enhancements over original implementation
+Functionality	Enhanced implementation
+Course configuration	Custom object driven
+Training discovery	Database driven
+Intervals	Validated 30/15/7 days
+Eligibility	Explicit requiredCourse and revocation flag checks
+Execution control	Task-controlled scan-only checkbox
+Task dependency	Independent Non-NERC task
+Duplicate handling	Identity, course and expiration deduplication within execution
+Recipients	User in To, manager in CC
+Date formatting	dd-MMM-yyyy
+PRA expiration	Removed from notification arguments
+Candidate reporting	Unique count and identity list
+Eligibility reporting	Detailed user and course information
+Submission reporting	Successful notification details
+Unique user reporting	Separate user and email counts
+TaskResult UI	Updated Returns signature
+Error handling	Record-level exception handling and tracking
+8. Example TaskResult reporting
+Illustrative scenario: four candidates, two eligible users, three qualifying training records. One user has two courses.
+Metric	Scan-only	Notification mode
+Candidate users	4	4
+Eligible users	2	2
+Unique submitted users	0	2
+Emails submitted	0	3
+Eligible detail records	3	3
+Notification detail records	0	3
+Processing errors	0	0
+Identity	Course	Days remaining
+User A	CORP-0350WBT	7
+User A	CORP-9124WBT	15
+User B	CORP-0804WBT	30
+One user may receive multiple course notifications but is counted once in the unique submitted-user count.
+
+ 9. Testing status
+Scenario	Status
+Dynamic database discovery	Previously validated
+Loading SAP Training List	Previously validated
+Course removal and exclusion (4 → 3 candidates)	Previously validated
+Course restoration and inclusion (3 → 4 candidates)	Previously validated
+Required course matching	Previously validated
+Revoke on Expired Training validation	Previously validated
+Scan-only execution	Previously validated
+Actual email delivery	Previously validated
+Manager CC	Previously validated
+Date formatting	Final validation pending
+Detailed eligible user reporting	Final validation pending
+Detailed notification reporting	Final validation pending
+Unique submitted-user count	Final validation pending
+Enhanced TaskResult UI	Final validation pending
+New email template	Not implemented
+10. Technical considerations
+•	Notification only; no access revocation is introduced.
+•	Deduplication applies within a single execution, not across repeated executions on the same day.
+•	Custom object controls course scope without code changes.
+•	PRA argument removed; revokeOnExpTraining eligibility remains mandatory.
+•	Successful submission does not independently confirm mailbox delivery.
+•	Verify existing template reference and TEST recipient/CC redirection before enabling email mode.
+•	New email template is outside the completed changes. Final regression testing is required before deployment.
+11. Quick reference for code review
+Section	Focus
+Imports	Date formatting
+2	Reporting collections and unique tracking
+10–11	Eligible details before scan-only decision
+12	Date formatting, PRA removal, submission tracking
+13	Three new TaskResult attributes
+TaskDefinition	Returns signature and UI
+Review basis: consolidated implementation discussions and prior test evidence. Latest deployed source and runtime results have not been independently revalidated for these notes.
