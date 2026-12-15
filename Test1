@@ -1,3 +1,4 @@
+-----------------------------12/11/2026
 For nerc,
 
 As requested by the team during the code review, we have enhanced the TaskResult reporting for the SAP Training Notification Rule Non-NERC task.
@@ -14,9 +15,34 @@ These changes provide better visibility into which users qualify for notificatio
 
 The existing eligibility criteria and core notification logic remain unchanged. Final regression validation of the enhanced reporting is pending.
 
+--------------------------------------
+
+-----------------------12/8/2026
+We have incorporated the final review comments into the SAP Training Expiration Notification functionality.
+
+Artifacts updated:
+
+* Rule: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
+* TaskDefinition: SAP Training Notification Rule Non-NERC
+
+Changes implemented:
+
+* Removed the Background Check (PRA) expiration argument from the notification logic.
+* Updated the training expiration date format to dd-MMM-yyyy, removing unnecessary timestamps.
+* Enhanced TaskResult reporting to include user ID, display name, training course ID, expiration date, days remaining and notification status.
+* Introduced separate reporting for eligible users and successfully submitted notifications.
+* Added a unique notified user count to prevent duplicate user counting across multiple training courses.
+* Updated the TaskDefinition Returns signature to display the newly introduced attributes directly in the TaskResult UI.
+
+The existing business logic remains unchanged, including dynamic course discovery, Custom object-based course filtering, 30/15/7-day notification intervals, entitlement eligibility validation, scan-only functionality and manager CC.
+
+No changes have been made to the existing NERC notification rule or shared rule libraries.
+
+The updated rule and TaskDefinition are ready for code review, followed by final regression testing.
+-------------------------------
 
 
-----------------------------------------------------
+----------------------------------------------------12/8/2026
 
 SAP Training Expiration Notification
 Consolidated code review notes • Version 2.0
