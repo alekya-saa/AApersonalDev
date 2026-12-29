@@ -1,193 +1,253 @@
---------------------------------------12/11/2026
-For nerc,
+#################################################################
+# BOT-PAPM Integration – Implementation Overview
 
-As requested by the team during the code review, we have enhanced the TaskResult reporting for the SAP Training Notification Rule Non-NERC task.
+## 1. Requirement
 
-The following changes have been implemented:
+The requirement was to enhance the existing BOT account management process in SailPoint to support PAPM onboarding.
 
-* Added detailed eligible user information, including user ID, display name, training course ID, expiration date and number of days remaining.
-* Introduced separate reporting for eligible users and users for whom email notifications were successfully submitted.
-* Added a unique notified user count to avoid duplicate user counting when multiple training courses are expiring for the same user.
-* Enhanced scan-only mode to display detailed eligible user and training information without sending notifications.
-* Updated the TaskDefinition Returns signature to display the newly introduced reporting attributes in the TaskResult UI.
+Whenever a new BOT account is requested and successfully created, SailPoint should automatically identify the associated AMPS application, create or reuse the corresponding PS security group, populate the required group attributes and entitlement metadata, and prepare the BOT account onboarding request for PAPM.
 
-These changes provide better visibility into which users qualify for notifications, which courses are expiring and how many users have been notified.
+## 2. Implementation Approach
 
-The existing eligibility criteria and core notification logic remain unchanged. Final regression validation of the enhanced reporting is pending.
+We created a separate copy of the existing BOT account management workflow to accommodate the PAPM-specific functionality without directly modifying the original BOT workflow.
 
---------------------------------------
+We have retained the existing account creation and approval functionality and introduced additional steps for PAPM onboarding after successful BOT account provisioning.
 
------------------------12/8/2026
-We have incorporated the final review comments into the SAP Training Expiration Notification functionality.
+We have also separated the group attribute processing, entitlement metadata processing and ticket creation logic into individual rules. This keeps the workflow manageable and makes future enhancements easier.
 
-Artifacts updated:
+## 3. End-to-End Workflow Explanation
 
-* Rule: PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
-* TaskDefinition: SAP Training Notification Rule Non-NERC
+### Step 1 – BOT Account Creation
 
-Changes implemented:
+The requester submits a BOT account creation request through the SailPoint QuickLink.
 
-* Removed the Background Check (PRA) expiration argument from the notification logic.
-* Updated the training expiration date format to dd-MMM-yyyy, removing unnecessary timestamps.
-* Enhanced TaskResult reporting to include user ID, display name, training course ID, expiration date, days remaining and notification status.
-* Introduced separate reporting for eligible users and successfully submitted notifications.
-* Added a unique notified user count to prevent duplicate user counting across multiple training courses.
-* Updated the TaskDefinition Returns signature to display the newly introduced attributes directly in the TaskResult UI.
+The existing approval and provisioning process is executed, and once approved, the BOT account is created in Active Directory under the designated PAPM-managed BOT accounts OU.
 
-The existing business logic remains unchanged, including dynamic course discovery, Custom object-based course filtering, 30/15/7-day notification intervals, entitlement eligibility validation, scan-only functionality and manager CC.
+### Step 2 – PAPM Eligibility Validation
 
-No changes have been made to the existing NERC notification rule or shared rule libraries.
+Before initiating PAPM-related activities, the workflow performs validation to ensure that:
 
-The updated rule and TaskDefinition are ready for code review, followed by final regression testing.
--------------------------------
+- The requested operation is account creation.
+- The request has been approved.
+- BOT account provisioning has completed successfully.
+- The required account information is available.
 
+This ensures that rejected or unsuccessfully provisioned requests do not proceed with PAPM onboarding.
 
-----------------------------------------------------12/8/2026
+### Step 3 – Dynamic PS Group Identification
 
-SAP Training Expiration Notification
-Consolidated code review notes • Version 2.0
-1. Purpose and scope
-Artifact	Name
-Rule	PGE-Rule-RuleExecutor-TrainingExpirationNotification-Dynamic-SAP
-TaskDefinition	SAP Training Notification Rule Non-NERC
-Custom object	SAP Training Custom
-Configuration key	SAP Training List
-Existing email template	PGE-EmailTemplate-Training-Warning
-Rule libraries	SAP Training Policy Rule Library; SAP Training Table Rule Library
-The rule dynamically identifies users whose training is expiring in 30, 15 or 7 days and who hold entitlements associated with that training, where revokeOnExpTraining is enabled. It sends advance notifications to eligible users, with their managers in CC.
-The Custom object governs the course scope, allowing administrators to add or remove courses without modifying the rule. Enhanced TaskResult reporting captures user information, course IDs, expiration dates, days remaining and submission status.
-The rule performs notification activities only. It does not revoke access. The email template itself has not been updated. Confirm the deployed rule still references the existing template before notification-mode testing; the earlier prepared source proposed a new template reference.
-Opening statement for the review
-The enhanced SAP Training Expiration Notification rule is a configuration-driven solution that retrieves expiring training records from the LMS database and restricts processing to SAP Training List. It validates assigned entitlements against the required course and Revoke on Expired Training flag. The latest changes enhance reporting, standardize date formatting, remove the PRA argument and expose new reporting attributes through the independent Non-NERC TaskDefinition. Core eligibility logic remains unchanged.
+Based on the AMPS application selected during BOT account creation, the workflow dynamically generates the corresponding PS group name.
 
- 2. Section-wise code review notes
-Use these explanations directly during the walkthrough. Sections 3–9 retain their existing business logic; focus on the enhanced reporting and email-processing sections.
-Section	Walkthrough explanation	Latest change
-Imports	Imports SailPoint, Java, JDBC and logging classes for identity retrieval, entitlement validation, database operations, notifications and date formatting.	Date formatting
-1. Configuration	Defines Custom object name, configuration key, email template reference and default parameters.	Verify template reference
-2. Counters and Results	Initializes counters and collections for candidates, eligible users, processed courses, submissions and errors. Adds detailed reporting and unique submitted-user tracking.	Enhanced
-3. Read Task Configuration	Reads notification intervals, training configuration and scan-only setting. The task checkbox controls email execution.	Unchanged
-4. Validate Notification Intervals	Converts intervals to integers, removes duplicates and validates supported values of 30, 15 and 7 days.	Unchanged
-5. Load Courses	Retrieves SAP Training List, normalizes course IDs, removes duplicates and validates configuration.	Unchanged
-6. Load Email Template	Retrieves the configured template only in notification mode. Template content enhancement remains pending.	Unchanged content
-7. Database Query	Establishes JDBC connection and retrieves TRAINING records within notification intervals.	Unchanged
-8. Filter by SAP Training List	Excludes unconfigured courses and prevents duplicate processing within one execution.	Unchanged
-9. Resolve Identity	Resolves the SailPoint Identity using CORPID from the database.	Unchanged
-10. Check Assigned Entitlements	Resolves entitlement metadata and validates requiredCourse and revokeOnExpTraining. Captures detailed eligible user and course information.	Enhanced reporting
-11. Scan-Only Mode	Records eligibility and training details without sending emails.	Enhanced reporting
-12. Email Notification	Formats dates, removes PRA argument, includes qualifying entitlements, adds manager CC and submits email. Records successful submissions; handles errors and resource cleanup.	Enhanced
-13. TaskResult Attributes	Persists execution statistics, eligibility and submission details, unique user counts, skipped records and errors.	Enhanced
+For example, if the selected AMPS application is A3300, the corresponding group name will be PS-3300-Admin.
 
- 3. Detailed explanation of latest changes
-Section 2 – Counters and Results
-Previously, reporting primarily displayed counts and identity names. New collections capture which course is expiring for each user, the expiration date and days remaining. Unique submitted-user tracking ensures a user with multiple courses is counted once in the user count.
-Section 10 – Check Assigned Entitlements
-The user must hold an entitlement whose requiredCourse matches the expiring course and whose revokeOnExpTraining flag is true. After successful validation, detailed eligibility information is captured before the scan-only decision. The eligibility conditions are unchanged.
-Section 11 – Scan-Only Mode
-When scan-only is enabled, detailed qualifying training records are reported without sending emails. Submitted notification details remain empty and submittedUsers and emailsSent remain zero.
-Section 12 – Email Notification
-Date formatting: the expiration date previously appeared as 2026-12-18 00:00:00.0. The updated display format is 18-Dec-2026. The original timestamp remains available for database processing and comparisons.
-SimpleDateFormat dateFormat =
-    new SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH);
-PRA expiration: the praExpiration argument is removed because background check expiration is not required. Previously, the training expiration date was also passed as the PRA date.
-Submission reporting: after successful email submission, the rule captures user and course details and updates the unique submitted-user count. Failed submissions are not counted as successful. User remains in To and manager in CC.
-Section 13 – TaskResult Attributes
-Attribute	Type	Purpose
-eligibleUserDetails	List of Strings	Eligible user and course details, including scan-only mode
-notificationDetails	List of Strings	Successfully submitted notification details
-submittedUsers	Integer	Unique users for whom notifications were submitted
-Illustrative detail: Identity=J2YL | DisplayName=Test User | Course=CORP-0350WBT | Expiration=18-Dec-2026 | DaysRemaining=7 | Status=Submitted
+The workflow checks whether this group already exists in the UDN application.
 
- 4. TaskDefinition enhancements
-Task: SAP Training Notification Rule Non-NERC. The Returns signature is aligned with the rule output, replacing legacy NERC reporting definitions. The task remains independent of the original parent task and uses sailpoint.task.RuleExecutor.
-•	Configured courses and courses processed
-•	Matching training records
-•	Candidate user count and identity list
-•	Eligible user count and detailed training information
-•	Unique submitted-user count and total email submissions
-•	Detailed notification information
-•	Skipped records and processing errors
-•	Scan-only and notification execution status
-5. End-to-end execution flow
-Step	Processing
-1	Execute Non-NERC task; read task configuration
-2	Validate 30/15/7-day intervals
-3	Load SAP Training Custom → SAP Training List
-4	Query TRAINING database for expiring records
-5	Filter configured courses and deduplicate
-6	Resolve Identity using CORPID
-7	Validate assigned entitlements: requiredCourse matches and revokeOnExpTraining=true
-8	If no qualifying entitlement: skip record; otherwise capture eligibleUserDetails
-9	If scanOnly=true: record eligibility only. If false: submit email with manager CC and record successful submission
-10	Generate enhanced TaskResult
-6. Core eligibility criteria
-Training must exist in TRAINING, expire in exactly a selected 30/15/7-day interval, and be configured in SAP Training List. A corresponding SailPoint Identity and assigned entitlement must exist, requiredCourse must match, and revokeOnExpTraining must be true. Email submission additionally requires scan-only disabled and a user email address.
+If the group exists, it is reused. If it does not exist, a new Global Security group is created in the designated PAPM Requestors OU.
 
- 7. Key enhancements over original implementation
-Functionality	Enhanced implementation
-Course configuration	Custom object driven
-Training discovery	Database driven
-Intervals	Validated 30/15/7 days
-Eligibility	Explicit requiredCourse and revocation flag checks
-Execution control	Task-controlled scan-only checkbox
-Task dependency	Independent Non-NERC task
-Duplicate handling	Identity, course and expiration deduplication within execution
-Recipients	User in To, manager in CC
-Date formatting	dd-MMM-yyyy
-PRA expiration	Removed from notification arguments
-Candidate reporting	Unique count and identity list
-Eligibility reporting	Detailed user and course information
-Submission reporting	Successful notification details
-Unique user reporting	Separate user and email counts
-TaskResult UI	Updated Returns signature
-Error handling	Record-level exception handling and tracking
-8. Example TaskResult reporting
-Illustrative scenario: four candidates, two eligible users, three qualifying training records. One user has two courses.
-Metric	Scan-only	Notification mode
-Candidate users	4	4
-Eligible users	2	2
-Unique submitted users	0	2
-Emails submitted	0	3
-Eligible detail records	3	3
-Notification detail records	0	3
-Processing errors	0	0
-Identity	Course	Days remaining
-User A	CORP-0350WBT	7
-User A	CORP-9124WBT	15
-User B	CORP-0804WBT	30
-One user may receive multiple course notifications but is counted once in the unique submitted-user count.
+This avoids duplicate group creation when multiple BOT or service accounts are associated with the same AMPS application.
 
- 9. Testing status
-Scenario	Status
-Dynamic database discovery	Previously validated
-Loading SAP Training List	Previously validated
-Course removal and exclusion (4 → 3 candidates)	Previously validated
-Course restoration and inclusion (3 → 4 candidates)	Previously validated
-Required course matching	Previously validated
-Revoke on Expired Training validation	Previously validated
-Scan-only execution	Previously validated
-Actual email delivery	Previously validated
-Manager CC	Previously validated
-Date formatting	Final validation pending
-Detailed eligible user reporting	Final validation pending
-Detailed notification reporting	Final validation pending
-Unique submitted-user count	Final validation pending
-Enhanced TaskResult UI	Final validation pending
-New email template	Not implemented
-10. Technical considerations
-•	Notification only; no access revocation is introduced.
-•	Deduplication applies within a single execution, not across repeated executions on the same day.
-•	Custom object controls course scope without code changes.
-•	PRA argument removed; revokeOnExpTraining eligibility remains mandatory.
-•	Successful submission does not independently confirm mailbox delivery.
-•	Verify existing template reference and TEST recipient/CC redirection before enabling email mode.
-•	New email template is outside the completed changes. Final regression testing is required before deployment.
-11. Quick reference for code review
-Section	Focus
-Imports	Date formatting
-2	Reporting collections and unique tracking
-10–11	Eligible details before scan-only decision
-12	Date formatting, PRA removal, submission tracking
-13	Three new TaskResult attributes
-TaskDefinition	Returns signature and UI
-Review basis: consolidated implementation discussions and prior test evidence. Latest deployed source and runtime results have not been independently revalidated for these notes.
+### Step 4 – AD Group Attribute Processing
+
+We introduced a separate rule to manage and validate the required AD group attributes.
+
+The group is initially created with the essential attributes. Once its availability is confirmed, the additional attributes are updated:
+
+- Display Name
+- Description
+- extensionAttribute13 – NonAdmin
+
+The description has been updated to cover both Service Account and BOT Account administration in PAPM.
+
+The rule also checks the existing attribute values before performing updates, avoiding unnecessary provisioning operations.
+
+After updating the attributes, the workflow reads the group information back from the target application to verify that the expected values are available.
+
+### Step 5 – Entitlement Metadata Population
+
+Once the AD group is available and its attributes are validated, the workflow populates the corresponding entitlement metadata in SailPoint.
+
+The metadata is dynamically derived from the existing AMPS Custom Object configuration rather than hardcoding individual owner or approver details.
+
+The metadata includes:
+
+- Associated AMPS application
+- Metadata owners
+- Primary approver
+- Secondary approver
+- Approval type
+- Certification frequency
+- Catalog category
+- Entitlement description
+- Requestable configuration
+- Applicable compliance attributes
+
+The existing AMPS IT Lead, IT Director and IT SME information is used to derive the relevant owner and approver mappings.
+
+This ensures that the newly created PS group follows the existing entitlement governance configuration.
+
+### Step 6 – PAPM Onboarding Request Preparation
+
+Once BOT account provisioning, PS group validation, attribute processing and entitlement metadata population are successfully completed, the workflow proceeds with PAPM onboarding request preparation.
+
+We have created a separate rule for this functionality, using the existing Remedy ticketing framework.
+
+The onboarding request contains the BOT account name, AD distinguished name, AMPS application ID, identity request ID and the required PAPM support group information.
+
+Currently, this functionality is configured in dry-run mode, which allows us to validate the complete onboarding request without creating an actual ticket.
+
+## 4. Error Handling and Reliability
+
+Validation has been introduced at each major stage of the workflow to ensure that PAPM onboarding proceeds only after the required prerequisites are successfully completed.
+
+Retry mechanisms have also been introduced to accommodate delays in AD group availability and attribute visibility.
+
+The workflow captures individual processing results, validation statuses and error details in the Task Result, making troubleshooting and operational support easier.
+
+## 5. Why We Used Separate Rules
+
+Instead of implementing the complete functionality directly within the workflow, we separated the major processing activities into individual rules.
+
+This provides the following benefits:
+
+- Easier code maintenance and troubleshooting.
+- Independent testing of individual components.
+- Reduced complexity within the main workflow.
+- Reusability of the implemented functionality.
+- Easier replacement of the temporary ticketing mechanism with the future PAPM API integration.
+
+When the PAPM API becomes available, the intention is to replace the ticketing component while retaining the existing BOT account, PS group and entitlement metadata processing functionality.
+
+## 6. Testing and Current Status
+
+The end-to-end development and dry-run testing have been successfully completed in the TEST environment.
+
+We have validated BOT account creation, approval handling, dynamic PS group creation, existing group reuse, AD attribute updates, entitlement metadata population and PAPM onboarding request preparation.
+
+The generated groups and their properties have also been verified through the SailPoint Entitlement Catalog.
+
+Actual ticket creation is currently on hold. The implementation is designed to support future PAPM API integration without requiring major changes to the overall workflow.
+
+#################################################################
+
+#################################################################
+BOT–PAPM Integration Enhancement
+Final technical implementation document | Version 1.0 | 23 December 2026
+Platform: SailPoint IdentityIQ  •  Environment: TEST  •  Audience: MJ / IAM engineering
+1. Executive summary
+End-to-end development and dry-run testing of the BOT-PAPM enhancement have been completed in TEST. The solution extends the existing BOT account lifecycle to prepare privileged account onboarding, create or reuse an AMPS-specific PS security group, populate directory attributes and entitlement governance metadata, and prepare the PAPM onboarding request. Actual ticket creation is on hold.
+2. Scope and design approach
+The existing BOT workflow was copied to isolate the enhancement and minimize regression risk. Existing approval and account provisioning behavior is retained as the foundation. PAPM-specific processing is separated into workflow steps and reusable rules, allowing the temporary Remedy ticketing implementation to be replaced by a PAPM API integration without redesigning the entire BOT workflow.
+Component	Responsibility
+BOT Account AD Application	Provision the approved BOT account.
+UDN	Create or reuse the PS security group and maintain directory attributes.
+AMPS custom configuration	Resolve application-specific governance information.
+IdentityIQ entitlement catalog	Maintain the group ManagedAttribute and governance metadata.
+Remedy / future PAPM API	Prepare onboarding request; actual submission on hold.
+3. Implementation status
+Approved creation, existing-group reuse, directory attribute verification, entitlement metadata processing and onboarding payload preparation have been demonstrated in TEST. Dry-run mode suppresses ticket submission only; account, group and metadata operations are real TEST-environment changes.
+
+ 4. End-to-end workflow
+01  Request and approval
+Launch the BOT request through the QuickLink and collect the selected AMPS application and account details. Execute the existing approval process.
+02  BOT provisioning
+Invoke the copied LCM create/update subprocess. Provision the BOT account and return the provisioning project and approval result.
+03  PAPM eligibility
+For a creation request, validate approval evidence and the committed BOT AD Create result. Capture the native identity; do not proceed on missing or failed validation.
+04  PS group readiness
+Derive the PS group name from the AMPS ID. Check UDN for the group; reuse it if present or create the base security group if absent. Verify availability with retry handling.
+05  Directory attribute processing
+Compare required attributes against the actual group. Submit a separate Modify operation when changes are needed and verify the resulting values.
+06  Entitlement metadata
+Locate the corresponding ManagedAttribute and populate application-specific governance metadata. Verify the persisted values before onboarding.
+07  PAPM onboarding
+Build the ticket payload through the dedicated onboarding rule. In dry-run mode, return the prepared payload and success status without submitting a ticket.
+08  Notification and completion
+Continue through the existing notification path and complete the workflow. Failed PAPM prerequisites prevent onboarding.
+
+ 5. Technical artifacts
+Artifact	Purpose
+PGE-Workflow-BOT-Account-Management-PAPM	Parent workflow containing PAPM orchestration and readiness gates.
+PGE-Workflow-ServiceAccount-LCMCreateAndUpdate-PAPM	Copied LCM subprocess for approval and account provisioning.
+PGE-Rule-BOT-PAPM-GroupAttributeUpdate	Compare, modify and verify UDN group attributes.
+Entitlement metadata processing rule	Populate and verify ManagedAttribute governance metadata.
+PGE-Rule-BOT-PAPM-RemedyOnboarding	Prepare onboarding payload and isolate ticket submission logic.
+PGE-Custom-AMPS	Application metadata and owner/approver source.
+PGE-Custom-DisconnectedAppsWorkOrderValues	PAPM support routing configuration.
+PGE-RuleLibrary-RemedyTicketing	Shared Remedy request creation functionality.
+Artifact naming note: the exact deployed XML name of the entitlement metadata rule is not available in the reviewed evidence; it is identified by function here.
+6. Workflow variables and outputs
+Variable	Purpose
+finishedApprovalSet / project	Approval and provisioning evidence returned by the LCM subprocess.
+proceedPAPM	Eligibility gate for PAPM processing.
+papmBotNativeIdentity / papmBotProvisioningStatus	BOT account DN and provisioning result.
+papmGroupReady / papmGroupAttributesReady	Group existence and attribute validation gates.
+papmMetadataReady	Entitlement metadata verification gate.
+papmGroupAttributeResult / papmMetadataResult	Detailed actual values, status and diagnostic results.
+papmDryRun / papmResult	Ticket submission control and onboarding outcome.
+papmStatus / papmError	Processing status and diagnostic error.
+papmTicketNumber / papmReferenceId	Ticket identifiers returned by actual integration.
+
+ 7. PS group creation and attribute processing
+Group naming is dynamic. For an AMPS identifier A<id>, remove the A prefix for the group name while retaining the original identifier for entitlement governance metadata.
+Group name: PS-<id>-Admin
+Target DN pattern: CN=PS-<id>-Admin,OU=Requestors,OU=PAPMRBSGroups,OU=Groups,OU=Accounts,DC=lab,DC=pge,DC=com
+Attribute	Required value
+sAMAccountName	PS-<id>-Admin
+GroupType	Security
+GroupScope	Global
+displayName	PS-<id>-Admin
+description	Grants Service Account and BOT Account Administration in PAPM for AMPS ID <id>
+extensionAttribute13	NonAdmin
+Creation and modification strategy
+Use an ObjectRequest with application UDN, type group and operation Create for the base group. Keep the initial creation limited to the core group attributes. After the group is readable, use a separate ObjectRequest with operation Modify and Set attribute requests for displayName, description and extensionAttribute13. Compile and execute through the IdentityIQ Provisioner.
+Validation and reuse
+The group lookup uses the UDN connector and the expected distinguished name. Retry handling accommodates temporary group visibility delays. A committed provisioning result is not treated as sufficient on its own: the actual directory attributes must match the expected values. If the existing group already has the required values, no attribute update is necessary. The result records the actual values, number of attributes requiring updates, success and status.
+Successful attribute processing returns GroupAttributesVerified. Group membership assignment is not part of the documented enhancement.
+
+ 8. Entitlement metadata processing
+Resolve the UDN group ManagedAttribute using the group DN and memberOf entitlement attribute. Populate governance values from the selected active AMPS application and verify the resulting metadata. The group is exposed in the entitlement catalog with the appropriate display value, description and requestable setting.
+Metadata field	Mapping / value
+associatedApplication	Original AMPS ID (A-prefixed)
+metadataOwners	IT Lead and IT SME LAN IDs
+primaryApprover	IT Lead LAN ID
+secondaryApprovers	IT Director LAN ID
+approvalType	Manager and Owner
+certificationFrequency	Quarterly
+catalogCategory	AD UDN PAPM Requester
+sysDescriptions	en_US: same business description as PS group
+Display value / requestable	PS-<id>-Admin / true
+Compliance flags	False for configured HIPAA, financial, NERC, SAP critical, SOX, TSA and DCPP flags.
+Dynamic ownership mapping
+The AMPS configuration provides IT Lead, IT Director and IT SME values. The implementation extracts LAN IDs from the configured owner information rather than hardcoding identities. Custom metadata owner and approver fields are distinct from the native AD Owner or standard IdentityIQ Owner field; the latter is not claimed to be populated by this enhancement.
+Verification
+The metadata result captures actual and proposed metadata, ManagedAttribute identifier, updated attribute count, conflict information and processing status. EntitlementMetadataVerified and papmMetadataReady=true indicate successful metadata processing. The onboarding step is gated on metadata readiness.
+
+ 9. PAPM onboarding integration
+The dedicated onboarding rule builds a request using the BOT identity, AD native identity, AMPS ID and IdentityIQ request ID. Support routing is obtained from the PAPM configuration. The existing Remedy rule library provides the temporary submission mechanism; the separation allows a future PAPM API adapter to replace it.
+Payload element	Value / source
+Summary	New BOT Account: <BOT account name>
+Description	Onboarding request including BOT name, AD DN, AMPS ID and identity request ID.
+Support group	CyberSecSvc - Privileged Access Mgmt
+Support organization	Security Cyber/Physical/Tools
+Request correlation	IdentityIQ request ID, including project-based value when required.
+Dry-run behavior
+papmDryRun=true prepares the payload and returns DryRunCompleted with success=true. Ticket number and reference ID remain empty because no ticket is submitted. Actual ticket creation is on hold. The future live integration should preserve the same input/output contract and return the external request identifiers.
+10. Operational controls and diagnostics
+Eligibility, group existence, directory attributes and entitlement metadata are validated before onboarding. The workflow captures diagnostic results at each stage and prevents ticket submission when a prerequisite fails. Retry handling is used for transient group availability; exact deployed retry counts and intervals are not specified in this document.
+For support, review the workflow TaskResult XML, provisioning project, UDN group lookup and entitlement catalog. Use the BOT name, group name and identity request ID to correlate relevant SailPoint and Tomcat logs. Do not rely solely on the overall workflow success indicator; inspect PAPM-specific statuses.
+
+ 11. Functional validation summary
+The following summarizes demonstrated behavior in TEST without exposing individual test account identifiers.
+Scenario	Observed result
+Approved BOT account creation	Committed BOT AD provisioning and successful workflow completion.
+New PS group path	Group available in UDN; required attributes updated and verified.
+Existing PS group reuse	Existing group reused; zero updates when attributes already match.
+Directory attribute update	Separate Modify operation committed; actual values verified.
+Entitlement metadata	AMPS-specific owners, approvers, category, description and certification settings populated and verified.
+Entitlement catalog	Group visible with expected display value, description and requestable setting.
+Rejected creation	Earlier rejection-path testing confirmed no BOT creation or PAPM onboarding.
+PAPM dry-run	Payload generated successfully; no external ticket submitted.
+12. Conclusion
+The BOT-PAPM enhancement has completed end-to-end development and dry-run validation in TEST. The implementation provides a modular and reusable approach to BOT account provisioning, PS group management, entitlement governance and onboarding request preparation. Actual ticket creation is on hold, with the integration boundary designed to accommodate the future PAPM API.
+Document basis: reviewed workflow and rule descriptions, TaskResult XML outputs and entitlement catalog evidence. This is a technical implementation summary, not a verbatim export of the deployed source code.
+################################################
