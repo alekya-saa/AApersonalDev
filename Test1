@@ -1,253 +1,37 @@
-#################################################################
-# BOT-PAPM Integration – Implementation Overview
+Hi [Name], just wanted to personally thank you for all your support over the past three months. Even though it was a short engagement, I really enjoyed working with you.
 
-## 1. Requirement
+As my contract is ending tomorrow, I am looking for new opportunities in IAM, SailPoint IIQ, ISC, and Saviynt. If you hear of any suitable openings through your network, I would really appreciate it if you could refer me or share my profile.
 
-The requirement was to enhance the existing BOT account management process in SailPoint to support PAPM onboarding.
+Let's stay in touch!
 
-Whenever a new BOT account is requested and successfully created, SailPoint should automatically identify the associated AMPS application, create or reuse the corresponding PS security group, populate the required group attributes and entitlement metadata, and prepare the BOT account onboarding request for PAPM.
+Email: [Personal email]
+Phone: [Phone number]
 
-## 2. Implementation Approach
+Thank you again, and Happy New Year!
 
-We created a separate copy of the existing BOT account management workflow to accommodate the PAPM-specific functionality without directly modifying the original BOT workflow.
 
-We have retained the existing account creation and approval functionality and introduced additional steps for PAPM onboarding after successful BOT account provisioning.
+##########################################
+Hi Team,
 
-We have also separated the group attribute processing, entitlement metadata processing and ticket creation logic into individual rules. This keeps the workflow manageable and makes future enhancements easier.
+As my current engagement comes to an end on December 31st, I wanted to take a moment to sincerely thank everyone for their support, guidance, and collaboration.
 
-## 3. End-to-End Workflow Explanation
+Although my time with the team has been relatively short, just three months, it has truly been a pleasure working with all of you. I am grateful for the warm welcome, the opportunity to contribute to the project, and the knowledge and experiences I have gained during this time.
 
-### Step 1 – BOT Account Creation
+I genuinely appreciate how supportive and approachable everyone has been. I hope to have the opportunity to work with you again in the future.
 
-The requester submits a BOT account creation request through the SailPoint QuickLink.
+As I explore my next career opportunity, I would greatly appreciate it if you could keep me in mind for any current or upcoming openings related to IAM/IGA, SailPoint IdentityIQ, SailPoint ISC (IdentityNow), or Saviynt. If you come across any suitable opportunities within your teams or professional networks, please feel free to reach out to me. Your referrals and recommendations would mean a lot to me.
 
-The existing approval and provisioning process is executed, and once approved, the BOT account is created in Active Directory under the designated PAPM-managed BOT accounts OU.
+Since I will no longer have access to my corporate email after December 31st, I would love to stay connected through my personal contact details below:
 
-### Step 2 – PAPM Eligibility Validation
+Personal Email: [Your personal email address]
+Phone: [Your phone number]
+LinkedIn: [Your LinkedIn profile URL]
 
-Before initiating PAPM-related activities, the workflow performs validation to ensure that:
+Thank you once again for making my short time with the team such a positive and memorable experience.
 
-- The requested operation is account creation.
-- The request has been approved.
-- BOT account provisioning has completed successfully.
-- The required account information is available.
+Wishing you and your families a very Happy New Year 2027 filled with happiness, good health, and continued success!
 
-This ensures that rejected or unsuccessfully provisioned requests do not proceed with PAPM onboarding.
+Let's stay in touch!
 
-### Step 3 – Dynamic PS Group Identification
-
-Based on the AMPS application selected during BOT account creation, the workflow dynamically generates the corresponding PS group name.
-
-For example, if the selected AMPS application is A3300, the corresponding group name will be PS-3300-Admin.
-
-The workflow checks whether this group already exists in the UDN application.
-
-If the group exists, it is reused. If it does not exist, a new Global Security group is created in the designated PAPM Requestors OU.
-
-This avoids duplicate group creation when multiple BOT or service accounts are associated with the same AMPS application.
-
-### Step 4 – AD Group Attribute Processing
-
-We introduced a separate rule to manage and validate the required AD group attributes.
-
-The group is initially created with the essential attributes. Once its availability is confirmed, the additional attributes are updated:
-
-- Display Name
-- Description
-- extensionAttribute13 – NonAdmin
-
-The description has been updated to cover both Service Account and BOT Account administration in PAPM.
-
-The rule also checks the existing attribute values before performing updates, avoiding unnecessary provisioning operations.
-
-After updating the attributes, the workflow reads the group information back from the target application to verify that the expected values are available.
-
-### Step 5 – Entitlement Metadata Population
-
-Once the AD group is available and its attributes are validated, the workflow populates the corresponding entitlement metadata in SailPoint.
-
-The metadata is dynamically derived from the existing AMPS Custom Object configuration rather than hardcoding individual owner or approver details.
-
-The metadata includes:
-
-- Associated AMPS application
-- Metadata owners
-- Primary approver
-- Secondary approver
-- Approval type
-- Certification frequency
-- Catalog category
-- Entitlement description
-- Requestable configuration
-- Applicable compliance attributes
-
-The existing AMPS IT Lead, IT Director and IT SME information is used to derive the relevant owner and approver mappings.
-
-This ensures that the newly created PS group follows the existing entitlement governance configuration.
-
-### Step 6 – PAPM Onboarding Request Preparation
-
-Once BOT account provisioning, PS group validation, attribute processing and entitlement metadata population are successfully completed, the workflow proceeds with PAPM onboarding request preparation.
-
-We have created a separate rule for this functionality, using the existing Remedy ticketing framework.
-
-The onboarding request contains the BOT account name, AD distinguished name, AMPS application ID, identity request ID and the required PAPM support group information.
-
-Currently, this functionality is configured in dry-run mode, which allows us to validate the complete onboarding request without creating an actual ticket.
-
-## 4. Error Handling and Reliability
-
-Validation has been introduced at each major stage of the workflow to ensure that PAPM onboarding proceeds only after the required prerequisites are successfully completed.
-
-Retry mechanisms have also been introduced to accommodate delays in AD group availability and attribute visibility.
-
-The workflow captures individual processing results, validation statuses and error details in the Task Result, making troubleshooting and operational support easier.
-
-## 5. Why We Used Separate Rules
-
-Instead of implementing the complete functionality directly within the workflow, we separated the major processing activities into individual rules.
-
-This provides the following benefits:
-
-- Easier code maintenance and troubleshooting.
-- Independent testing of individual components.
-- Reduced complexity within the main workflow.
-- Reusability of the implemented functionality.
-- Easier replacement of the temporary ticketing mechanism with the future PAPM API integration.
-
-When the PAPM API becomes available, the intention is to replace the ticketing component while retaining the existing BOT account, PS group and entitlement metadata processing functionality.
-
-## 6. Testing and Current Status
-
-The end-to-end development and dry-run testing have been successfully completed in the TEST environment.
-
-We have validated BOT account creation, approval handling, dynamic PS group creation, existing group reuse, AD attribute updates, entitlement metadata population and PAPM onboarding request preparation.
-
-The generated groups and their properties have also been verified through the SailPoint Entitlement Catalog.
-
-Actual ticket creation is currently on hold. The implementation is designed to support future PAPM API integration without requiring major changes to the overall workflow.
-
-#################################################################
-
-#################################################################
-BOT–PAPM Integration Enhancement
-Final technical implementation document | Version 1.0 | 23 December 2026
-Platform: SailPoint IdentityIQ  •  Environment: TEST  •  Audience: MJ / IAM engineering
-1. Executive summary
-End-to-end development and dry-run testing of the BOT-PAPM enhancement have been completed in TEST. The solution extends the existing BOT account lifecycle to prepare privileged account onboarding, create or reuse an AMPS-specific PS security group, populate directory attributes and entitlement governance metadata, and prepare the PAPM onboarding request. Actual ticket creation is on hold.
-2. Scope and design approach
-The existing BOT workflow was copied to isolate the enhancement and minimize regression risk. Existing approval and account provisioning behavior is retained as the foundation. PAPM-specific processing is separated into workflow steps and reusable rules, allowing the temporary Remedy ticketing implementation to be replaced by a PAPM API integration without redesigning the entire BOT workflow.
-Component	Responsibility
-BOT Account AD Application	Provision the approved BOT account.
-UDN	Create or reuse the PS security group and maintain directory attributes.
-AMPS custom configuration	Resolve application-specific governance information.
-IdentityIQ entitlement catalog	Maintain the group ManagedAttribute and governance metadata.
-Remedy / future PAPM API	Prepare onboarding request; actual submission on hold.
-3. Implementation status
-Approved creation, existing-group reuse, directory attribute verification, entitlement metadata processing and onboarding payload preparation have been demonstrated in TEST. Dry-run mode suppresses ticket submission only; account, group and metadata operations are real TEST-environment changes.
-
- 4. End-to-end workflow
-01  Request and approval
-Launch the BOT request through the QuickLink and collect the selected AMPS application and account details. Execute the existing approval process.
-02  BOT provisioning
-Invoke the copied LCM create/update subprocess. Provision the BOT account and return the provisioning project and approval result.
-03  PAPM eligibility
-For a creation request, validate approval evidence and the committed BOT AD Create result. Capture the native identity; do not proceed on missing or failed validation.
-04  PS group readiness
-Derive the PS group name from the AMPS ID. Check UDN for the group; reuse it if present or create the base security group if absent. Verify availability with retry handling.
-05  Directory attribute processing
-Compare required attributes against the actual group. Submit a separate Modify operation when changes are needed and verify the resulting values.
-06  Entitlement metadata
-Locate the corresponding ManagedAttribute and populate application-specific governance metadata. Verify the persisted values before onboarding.
-07  PAPM onboarding
-Build the ticket payload through the dedicated onboarding rule. In dry-run mode, return the prepared payload and success status without submitting a ticket.
-08  Notification and completion
-Continue through the existing notification path and complete the workflow. Failed PAPM prerequisites prevent onboarding.
-
- 5. Technical artifacts
-Artifact	Purpose
-PGE-Workflow-BOT-Account-Management-PAPM	Parent workflow containing PAPM orchestration and readiness gates.
-PGE-Workflow-ServiceAccount-LCMCreateAndUpdate-PAPM	Copied LCM subprocess for approval and account provisioning.
-PGE-Rule-BOT-PAPM-GroupAttributeUpdate	Compare, modify and verify UDN group attributes.
-Entitlement metadata processing rule	Populate and verify ManagedAttribute governance metadata.
-PGE-Rule-BOT-PAPM-RemedyOnboarding	Prepare onboarding payload and isolate ticket submission logic.
-PGE-Custom-AMPS	Application metadata and owner/approver source.
-PGE-Custom-DisconnectedAppsWorkOrderValues	PAPM support routing configuration.
-PGE-RuleLibrary-RemedyTicketing	Shared Remedy request creation functionality.
-Artifact naming note: the exact deployed XML name of the entitlement metadata rule is not available in the reviewed evidence; it is identified by function here.
-6. Workflow variables and outputs
-Variable	Purpose
-finishedApprovalSet / project	Approval and provisioning evidence returned by the LCM subprocess.
-proceedPAPM	Eligibility gate for PAPM processing.
-papmBotNativeIdentity / papmBotProvisioningStatus	BOT account DN and provisioning result.
-papmGroupReady / papmGroupAttributesReady	Group existence and attribute validation gates.
-papmMetadataReady	Entitlement metadata verification gate.
-papmGroupAttributeResult / papmMetadataResult	Detailed actual values, status and diagnostic results.
-papmDryRun / papmResult	Ticket submission control and onboarding outcome.
-papmStatus / papmError	Processing status and diagnostic error.
-papmTicketNumber / papmReferenceId	Ticket identifiers returned by actual integration.
-
- 7. PS group creation and attribute processing
-Group naming is dynamic. For an AMPS identifier A<id>, remove the A prefix for the group name while retaining the original identifier for entitlement governance metadata.
-Group name: PS-<id>-Admin
-Target DN pattern: CN=PS-<id>-Admin,OU=Requestors,OU=PAPMRBSGroups,OU=Groups,OU=Accounts,DC=lab,DC=pge,DC=com
-Attribute	Required value
-sAMAccountName	PS-<id>-Admin
-GroupType	Security
-GroupScope	Global
-displayName	PS-<id>-Admin
-description	Grants Service Account and BOT Account Administration in PAPM for AMPS ID <id>
-extensionAttribute13	NonAdmin
-Creation and modification strategy
-Use an ObjectRequest with application UDN, type group and operation Create for the base group. Keep the initial creation limited to the core group attributes. After the group is readable, use a separate ObjectRequest with operation Modify and Set attribute requests for displayName, description and extensionAttribute13. Compile and execute through the IdentityIQ Provisioner.
-Validation and reuse
-The group lookup uses the UDN connector and the expected distinguished name. Retry handling accommodates temporary group visibility delays. A committed provisioning result is not treated as sufficient on its own: the actual directory attributes must match the expected values. If the existing group already has the required values, no attribute update is necessary. The result records the actual values, number of attributes requiring updates, success and status.
-Successful attribute processing returns GroupAttributesVerified. Group membership assignment is not part of the documented enhancement.
-
- 8. Entitlement metadata processing
-Resolve the UDN group ManagedAttribute using the group DN and memberOf entitlement attribute. Populate governance values from the selected active AMPS application and verify the resulting metadata. The group is exposed in the entitlement catalog with the appropriate display value, description and requestable setting.
-Metadata field	Mapping / value
-associatedApplication	Original AMPS ID (A-prefixed)
-metadataOwners	IT Lead and IT SME LAN IDs
-primaryApprover	IT Lead LAN ID
-secondaryApprovers	IT Director LAN ID
-approvalType	Manager and Owner
-certificationFrequency	Quarterly
-catalogCategory	AD UDN PAPM Requester
-sysDescriptions	en_US: same business description as PS group
-Display value / requestable	PS-<id>-Admin / true
-Compliance flags	False for configured HIPAA, financial, NERC, SAP critical, SOX, TSA and DCPP flags.
-Dynamic ownership mapping
-The AMPS configuration provides IT Lead, IT Director and IT SME values. The implementation extracts LAN IDs from the configured owner information rather than hardcoding identities. Custom metadata owner and approver fields are distinct from the native AD Owner or standard IdentityIQ Owner field; the latter is not claimed to be populated by this enhancement.
-Verification
-The metadata result captures actual and proposed metadata, ManagedAttribute identifier, updated attribute count, conflict information and processing status. EntitlementMetadataVerified and papmMetadataReady=true indicate successful metadata processing. The onboarding step is gated on metadata readiness.
-
- 9. PAPM onboarding integration
-The dedicated onboarding rule builds a request using the BOT identity, AD native identity, AMPS ID and IdentityIQ request ID. Support routing is obtained from the PAPM configuration. The existing Remedy rule library provides the temporary submission mechanism; the separation allows a future PAPM API adapter to replace it.
-Payload element	Value / source
-Summary	New BOT Account: <BOT account name>
-Description	Onboarding request including BOT name, AD DN, AMPS ID and identity request ID.
-Support group	CyberSecSvc - Privileged Access Mgmt
-Support organization	Security Cyber/Physical/Tools
-Request correlation	IdentityIQ request ID, including project-based value when required.
-Dry-run behavior
-papmDryRun=true prepares the payload and returns DryRunCompleted with success=true. Ticket number and reference ID remain empty because no ticket is submitted. Actual ticket creation is on hold. The future live integration should preserve the same input/output contract and return the external request identifiers.
-10. Operational controls and diagnostics
-Eligibility, group existence, directory attributes and entitlement metadata are validated before onboarding. The workflow captures diagnostic results at each stage and prevents ticket submission when a prerequisite fails. Retry handling is used for transient group availability; exact deployed retry counts and intervals are not specified in this document.
-For support, review the workflow TaskResult XML, provisioning project, UDN group lookup and entitlement catalog. Use the BOT name, group name and identity request ID to correlate relevant SailPoint and Tomcat logs. Do not rely solely on the overall workflow success indicator; inspect PAPM-specific statuses.
-
- 11. Functional validation summary
-The following summarizes demonstrated behavior in TEST without exposing individual test account identifiers.
-Scenario	Observed result
-Approved BOT account creation	Committed BOT AD provisioning and successful workflow completion.
-New PS group path	Group available in UDN; required attributes updated and verified.
-Existing PS group reuse	Existing group reused; zero updates when attributes already match.
-Directory attribute update	Separate Modify operation committed; actual values verified.
-Entitlement metadata	AMPS-specific owners, approvers, category, description and certification settings populated and verified.
-Entitlement catalog	Group visible with expected display value, description and requestable setting.
-Rejected creation	Earlier rejection-path testing confirmed no BOT creation or PAPM onboarding.
-PAPM dry-run	Payload generated successfully; no external ticket submitted.
-12. Conclusion
-The BOT-PAPM enhancement has completed end-to-end development and dry-run validation in TEST. The implementation provides a modular and reusable approach to BOT account provisioning, PS group management, entitlement governance and onboarding request preparation. Actual ticket creation is on hold, with the integration boundary designed to accommodate the future PAPM API.
-Document basis: reviewed workflow and rule descriptions, TaskResult XML outputs and entitlement catalog evidence. This is a technical implementation summary, not a verbatim export of the deployed source code.
-################################################
+Warm regards,
+Alekya
